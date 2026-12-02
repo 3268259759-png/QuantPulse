@@ -1,5 +1,17 @@
 # QuantPulse development record
 
+## v0.3.2 observation acceptance — 2026-12-02
+
+- Added a read-only SQLite audit of the requested rolling window, clipping predecessor intervals at the boundary, excluding errors/stale quotes/long gaps, and merging overlaps caused by clock rollback. Legacy decisions use conservative inference and a 30-second adjacency cap; new decisions explicitly persist usability and poll interval.
+- Added window duration, estimated coverage, ten longest outages, categorized failures, process-lock/heartbeat and quote checks. Defaults are a 24-hour window and 95% minimum estimated coverage, configurable engineering scenarios only. Passing never authorizes trading or changes strategy.
+- Added a combined Chinese JSON/Markdown/HTML report, updated once per minute when launched by `manage.py start`; the daily report links to it. Audit failures do not abort state commits or paper observation. Ledger/database reads are read-only.
+- Freqtrade's container state, UTC heartbeat age and dry-run trade/order counts are inspected separately. Its market-data freshness remains unmeasured; process heartbeats do not contribute to quote coverage or local-simulator acceptance.
+- Daily reports and status now expose quote freshness, consecutive unusable polls and error category. Usable sample counts are distinguished from quote-only success counts.
+- Validation: 45 local tests passed, including no false pass on short/stopped/stale sessions, interval clipping and clock reversal, read-only source preservation, heartbeat/data distinction and isolation of report-write failures from the paper ledger.
+- Real-record check at 19:46 Beijing time: approximately 5.42 hours elapsed, 2.75 hours estimated observed, 50.73% coverage, 881 usable samples out of 1,773 attempts, longest outage approximately 2,419 seconds. Failures were 891 TLS verification errors and one timeout. Engineering acceptance correctly remained false. These are timestamped snapshots, not full-day results or strategy performance claims.
+- The running local observer is restarted with the audit option, preserving 50 fictional USDT and all earlier observations/errors. Freqtrade remains a separate cash observation process. No global network, power or security settings are changed.
+- Live refresh acceptance observed two automatically generated reports 64.698 seconds apart; daily-report navigation and HTML outage tables were present. The virtual balance remained 50 USDT and earlier error counts were retained. Evidence: `evidence/observation-v032-snapshot.json`.
+
 ## v0.3.1 settlement reconstruction and contract sizing — 2026-12-02
 
 Continued from local commit `a1d2a73`. Trusted HTTPS requests succeeded during this run, with intermittent network/certificate errors still observed; certificate verification and system network settings were not weakened.

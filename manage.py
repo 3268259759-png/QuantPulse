@@ -15,8 +15,10 @@ DEFAULT_OUT = ROOT / 'reports' / 'forward-cash-v03'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['start', 'status', 'stop'])
+    parser.add_argument('command', choices=['start', 'status', 'stop', 'audit'])
     parser.add_argument('--out', type=Path, default=DEFAULT_OUT)
+    parser.add_argument('--hours', type=float, default=24)
+    parser.add_argument('--min-coverage', type=float, default=95)
     args = parser.parse_args()
     folder = args.out.resolve()
     if args.command == 'start':
@@ -25,7 +27,7 @@ def main():
             print(json.dumps(status, ensure_ascii=False, indent=2))
             return 0
         folder.mkdir(parents=True, exist_ok=True)
-        command = [sys.executable, str(ROOT / 'lab.py'), 'paper', '--strategy', 'cash', '--out', str(folder)]
+        command = [sys.executable, str(ROOT / 'lab.py'), 'paper', '--strategy', 'cash', '--out', str(folder), '--audit']
         options = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {'start_new_session': True}
         with (folder / 'console.log').open('ab') as log:
             child = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL,
@@ -40,6 +42,11 @@ def main():
             time.sleep(.1)
         print(json.dumps(dict(pid=child.pid, report=str(folder / 'latest.html'), **status),
                          ensure_ascii=False, indent=2))
+    elif args.command == 'audit':
+        import audit
+        result = audit.generate(folder, hours=args.hours, minimum_coverage=args.min_coverage)
+        print(json.dumps(dict(passed=result['standard']['passed'], report=str(folder / 'audit' / 'latest.html'),
+                              source_error=result['standard'].get('source_error'), live_approved=False), ensure_ascii=False, indent=2))
     elif args.command == 'stop':
         if not folder.exists():
             print('No experiment to stop.')

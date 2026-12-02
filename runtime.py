@@ -1,7 +1,38 @@
 """Process lifetime locks and conservative observation coverage (standard library)."""
 import os
+import math
 from contextlib import contextmanager
 from pathlib import Path
+
+
+def error_category(error):
+    message = str(error or '').lower()
+    if not message:
+        return None
+    for needles, category in [
+        (('certificate_verify_failed', 'certificate verify failed'), 'tls_verification'),
+        (('http 403', 'http error 403'), 'http_forbidden'),
+        (('http 429', 'http error 429'), 'rate_limit'),
+        (('timed out', 'timeout'), 'timeout'),
+        (('stale or invalid quote',), 'invalid_quote'),
+        (('missing minutes', 'candle timestamp', 'ohlcv'), 'invalid_candles'),
+        (('offline', 'connection', 'urlopen error'), 'transport')]:
+        if any(needle in message for needle in needles):
+            return category
+    return 'other'
+
+
+def data_health(state, now):
+    quote = state.get('quote')
+    age = (now - quote['ts']) / 1000 if quote else None
+    fresh = age is not None and math.isfinite(age) and -30 <= age <= 30
+    status = 'fresh' if fresh else ('stale' if quote else 'absent')
+    if state.get('last_error'):
+        status = 'data_error'
+    elif state.get('last_action') == 'missing_or_stale_candles':
+        status = 'insufficient_candles'
+    return dict(status=status, quote_fresh=fresh, quote_age_seconds=age,
+                error_category=error_category(state.get('last_error')))
 
 
 @contextmanager

@@ -18,9 +18,9 @@ from urllib.request import Request, urlopen
 
 import quantpulse as baseline
 import accounting
-from runtime import coverage, observe, single_instance
+from runtime import coverage, data_health, error_category, observe, single_instance
 
-VERSION = '0.3.1'
+VERSION = '0.3.2'
 API_BASE = 'https://openapi.okx.com'
 STRATEGIES = ('cash', 'momentum', 'trend', 'reversion')
 
@@ -379,22 +379,31 @@ def write_report(state, folder, now):
                    process=state.get('process'), funding_mode='unverified_hourly_scenario')
     payload['contract_spec'] = state.get('contract_spec')
     payload['sizing_mode'] = 'frozen_contract_spec' if state.get('contract_spec') else 'fractional_legacy'
+    payload['health'] = data_health(state, now)
+    daily = state.get('monitor', {}).get('days', {}).get(day, {})
+    payload['usable_polls'] = daily.get('usable', 0)
+    payload['attempted_polls'] = daily.get('attempts', 0)
+    payload['consecutive_unusable_polls'] = state.get('consecutive_unusable_polls', 0)
     baseline.save_json(folder / (day + '.json'), payload)
     text = '\n'.join([f'# QuantPulse 模拟日报 {day} UTC', '', '模式：本地模拟，策略：' + payload['strategy'],
+                      '行情状态：' + {'fresh':'有效','stale':'已过期，等待有效行情','absent':'尚无有效报价',
+                          'data_error':'采样失败，等待恢复','insufficient_candles':'分钟线不足，暂停入场'}[payload['health']['status']],
+                      f'报价年龄 {payload["quote_age_seconds"]} 秒，连续不可用 {payload["consecutive_unusable_polls"]} 次。',
                       f'今日平仓 {len(trades)} 笔，净盈亏 {net:.4f} USDT，费用 {fees:.4f} USDT。',
                       f'累计已实现余额 {state["equity"]:.4f}，未实现盈亏 {unrealized}。',
-                      f'有效采样 {payload["successful_polls"]} 次，累计错误 {state["errors"]} 次。',
+                      f'今日有效采样 {payload["usable_polls"]} / 尝试 {payload["attempted_polls"]} 次，累计错误 {state["errors"]} 次。',
                       f'观察覆盖估计 {payload["coverage"]["observation_coverage_pct"]:.2f}%，累计观察 {payload["coverage"]["observed_seconds"]:.0f} 秒。',
                       '覆盖估计仅累计相邻有效采样间隔；断网、休眠和错误不补造交易。',
                       '资金费为未核实的小时费率假设，尚未接入交易所实际结算。',
                       '最近动作：' + str(payload['last_action']), '最近错误：' + str(state['last_error'])])
     (folder / (day + '.md')).write_text(text, encoding='utf-8')
-    (folder / 'latest.html').write_text('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>QuantPulse</title><pre style="white-space:pre-wrap;font:18px sans-serif">' + html.escape(text) + '</pre>', encoding='utf-8')
+    audit_link = '<p><a href="audit/latest.html">查看持续观察验收报告</a></p>' if (folder / 'audit' / 'latest.html').exists() else ''
+    (folder / 'latest.html').write_text('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>QuantPulse</title>' + audit_link + '<pre style="white-space:pre-wrap;font:18px sans-serif">' + html.escape(text) + '</pre>', encoding='utf-8')
     baseline.save_json(folder / 'latest.json', payload)
     return payload
 
 
-def paper(settings, folder, poll, once, max_polls=None, contract_spec=None):
+def paper(settings, folder, poll, once, max_polls=None, contract_spec=None, audit_reports=False):
     settings.validate()
     if not math.isfinite(poll) or poll < 5:
         raise ValueError('Polling interval must be >=5 seconds')
@@ -408,11 +417,12 @@ def paper(settings, folder, poll, once, max_polls=None, contract_spec=None):
         stop = folder / 'stop.request'
         stop.unlink(missing_ok=True)
         baseline.save_json(folder / 'runner.json', dict(pid=os.getpid(), started_at=int(time.time() * 1000)))
-        _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec)
+        _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec, audit_reports)
 
 
-def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec):
+def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec, audit_reports):
     completed = 0
+    last_audit = 0
     state = None
     with connect(folder / 'paper.sqlite') as db:
         try:
@@ -446,10 +456,20 @@ def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec):
                     state['last_action'] = 'data_error'
                 now = int(time.time() * 1000)
                 observe(state, now, poll, usable)
-                db.execute('INSERT INTO decisions(received,body) VALUES (?,?)', (now, json.dumps(dict(action=state.get('last_action'), error=state['last_error'], quote=state['quote'], position=state['position'], equity=state['equity']))))
+                state['consecutive_unusable_polls'] = 0 if usable else state.get('consecutive_unusable_polls', 0) + 1
+                if usable:
+                    state['last_usable_received'] = now
+                db.execute('INSERT INTO decisions(received,body) VALUES (?,?)', (now, json.dumps(dict(action=state.get('last_action'), error=state['last_error'], error_category=error_category(state['last_error']), usable=usable, poll_seconds=poll, quote=state['quote'], position=state['position'], equity=state['equity']))))
                 db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(state),))
                 db.commit()
                 write_report(state, folder, now)
+                if audit_reports and now - last_audit >= 60000:
+                    import audit
+                    try:
+                        audit.generate(folder, now=now)
+                    except (OSError, ValueError, sqlite3.Error) as error:
+                        print('Audit report unavailable:', error, flush=True)
+                    last_audit = now
                 print(state.get('last_action'), state['last_error'], flush=True)
                 completed += 1
                 if once or (max_polls is not None and completed >= max_polls):
@@ -470,6 +490,12 @@ def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec):
                 db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(state),))
                 db.commit()
                 write_report(state, folder, int(time.time() * 1000))
+                if audit_reports:
+                    import audit
+                    try:
+                        audit.generate(folder)
+                    except (OSError, ValueError, sqlite3.Error) as error:
+                        print('Final audit unavailable:', error, flush=True)
 
 
 def paper_status(folder):
@@ -498,13 +524,18 @@ def paper_status(folder):
         status = 'running' if age is not None and age <= max(60, monitor.get('poll_seconds', 10) * 3) else 'unresponsive'
         if status == 'running' and report.get('last_error'):
             status = 'data_error'
+    quote_age = report.get('quote_age_seconds')
+    if quote_age is not None:
+        quote_age += (now - report['generated_at']) / 1000
+    health = data_health(dict(quote={'ts': now - quote_age * 1000} if quote_age is not None else None,
+                             last_error=report.get('last_error'), last_action=report.get('last_action')), now)
     return dict(status=status, process=report.get('process'), heartbeat_age_seconds=age,
                 last_error=report.get('last_error'), last_action=report.get('last_action'),
                 strategy=report['strategy'], balance=report['cumulative_realized_balance'],
                 errors=report['errors'], usable_observations=sum(d['usable'] for d in monitor.get('days', {}).values()),
+                data_health=health,
                 coverage=coverage({'monitor': monitor}, now),
-                quote_age_seconds=(report.get('quote_age_seconds') or 0) + (now - report['generated_at']) / 1000
-                if report.get('quote_age_seconds') is not None else None,
+                quote_age_seconds=quote_age,
                 live_approved=False)
 
 
@@ -567,12 +598,15 @@ def main():
     parser.add_argument('--rows', type=int, default=10000)
     parser.add_argument('--poll', type=int, default=10)
     parser.add_argument('--once', action='store_true')
+    parser.add_argument('--audit', action='store_true', help='Refresh a read-only observation audit each minute')
     parser.add_argument('--max-polls', type=int, help='Stop after this many polls (including errors)')
     parser.add_argument('--contract-spec', help='Frozen public instrument JSON for paper sizing')
     parser.add_argument('--funding-ledger', help='Settled rates and settlement marks for backtest funding')
     parser.add_argument('--with-mark-candles', action='store_true', help='Reconstruct funding with minute mark opens')
     parser.add_argument('--funding-per-hour', type=float, default=0)
     args = parser.parse_args()
+    if args.audit and args.command != 'paper':
+        parser.error('--audit requires paper command')
     if args.funding_ledger and args.command != 'compare':
         parser.error('--funding-ledger is only supported for historical compare')
     if args.contract_spec and args.command not in ('paper', 'compare'):
@@ -588,7 +622,7 @@ def main():
         return 0
     if args.command == 'stop':
         (folder / 'stop.request').touch()
-        print('Stop requested; an in-flight public request may take up to 30 seconds.')
+        print('Stop requested; pending public requests and report writes finish before exit.')
         return 0
     if args.command == 'check':
         result = diagnose(settings)
@@ -627,7 +661,7 @@ def main():
         print('Selected using development data:', result['selected_on_development'])
     else:
         spec = json.loads(Path(args.contract_spec).read_text(encoding='utf-8')) if args.contract_spec else None
-        paper(settings, folder, args.poll, args.once, args.max_polls, spec)
+        paper(settings, folder, args.poll, args.once, args.max_polls, spec, args.audit)
     return 0
 
 
