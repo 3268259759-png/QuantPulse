@@ -4,6 +4,7 @@ import hashlib
 import html
 import json
 import math
+import os
 import sqlite3
 import statistics
 import time
@@ -16,8 +17,10 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import quantpulse as baseline
+from runtime import coverage, observe, single_instance
 
-VERSION = '0.2.0'
+VERSION = '0.3.0'
+API_BASE = 'https://openapi.okx.com'
 STRATEGIES = ('cash', 'momentum', 'trend', 'reversion')
 
 
@@ -45,7 +48,7 @@ class Settings:
 
 
 def public_api(section, endpoint, **params):
-    url = 'https://www.okx.com/api/v5/' + section + '/' + endpoint + '?' + urlencode(params)
+    url = API_BASE + '/api/v5/' + section + '/' + endpoint + '?' + urlencode(params)
     try:
         with urlopen(Request(url, headers={'User-Agent': 'QuantPulse/' + VERSION}), timeout=15) as response:
             result = json.load(response)
@@ -207,8 +210,16 @@ def diagnose(settings):
     return result
 
 
+class ClosingConnection(sqlite3.Connection):
+    def __exit__(self, *args):
+        try:
+            return super().__exit__(*args)
+        finally:
+            self.close()
+
+
 def connect(path):
-    connection = sqlite3.connect(path, timeout=5)
+    connection = sqlite3.connect(path, timeout=5, factory=ClosingConnection)
     connection.execute('CREATE TABLE IF NOT EXISTS bars (ts INTEGER PRIMARY KEY, body TEXT NOT NULL)')
     connection.execute('CREATE TABLE IF NOT EXISTS quotes (ts INTEGER PRIMARY KEY, received INTEGER, body TEXT NOT NULL)')
     connection.execute('CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY, received INTEGER, body TEXT NOT NULL)')
@@ -246,8 +257,8 @@ def step(state, rows, ticker, now):
             state['equity'] += net
             state['trades'].append(dict(**position, exit_ts=now, exit=exit_price, net=net, fees=fees, funding=funding, reason=reason))
             state['position'] = None
-        state['peak'] = max(state['peak'], state['equity'])
         unrealized = 0 if not state['position'] else net_pnl(position['entry'], bid * (1 - settings.slippage), position['notional'], now - position['entry_ts'], settings)[0]
+        state['peak'] = max(state['peak'], state['equity'] + unrealized)
         if state['equity'] + unrealized <= state['peak'] * .90:
             state['halted'] = True
         return 'position_managed'
@@ -280,65 +291,188 @@ def write_report(state, folder, now):
         p = state['position']
         unrealized = net_pnl(p['entry'], state['quote']['bid'] * (1 - state['settings']['slippage']), p['notional'], now - p['entry_ts'], Settings(**state['settings']))[0]
     payload = dict(date_utc=day, mode='LOCAL_PAPER', strategy=state['settings']['strategy'],
+                   generated_at=now, version=VERSION, live_approved=False,
                    realized_net=net, fees=fees, cumulative_realized_balance=state['equity'],
                    unrealized=unrealized, quote_age_seconds=(now - state['quote']['ts']) / 1000 if state['quote'] else None,
                    successful_polls=state['polls'].get(day, 0), errors=state['errors'],
                    last_error=state['last_error'], last_action=state.get('last_action'),
-                   halted=state['halted'], position=state['position'], trades=trades)
+                   halted=state['halted'], position=state['position'], trades=trades,
+                   coverage=coverage(state, now), monitoring=state.get('monitor'),
+                   process=state.get('process'), funding_mode='unverified_hourly_scenario')
     baseline.save_json(folder / (day + '.json'), payload)
     text = '\n'.join([f'# QuantPulse 模拟日报 {day} UTC', '', '模式：本地模拟，策略：' + payload['strategy'],
                       f'今日平仓 {len(trades)} 笔，净盈亏 {net:.4f} USDT，费用 {fees:.4f} USDT。',
                       f'累计已实现余额 {state["equity"]:.4f}，未实现盈亏 {unrealized}。',
                       f'有效采样 {payload["successful_polls"]} 次，累计错误 {state["errors"]} 次。',
-                      '采样次数不能证明持续在线；无采样时段未补造交易。',
+                      f'观察覆盖估计 {payload["coverage"]["observation_coverage_pct"]:.2f}%，累计观察 {payload["coverage"]["observed_seconds"]:.0f} 秒。',
+                      '覆盖估计仅累计相邻有效采样间隔；断网、休眠和错误不补造交易。',
+                      '资金费为未核实的小时费率假设，尚未接入交易所实际结算。',
                       '最近动作：' + str(payload['last_action']), '最近错误：' + str(state['last_error'])])
     (folder / (day + '.md')).write_text(text, encoding='utf-8')
     (folder / 'latest.html').write_text('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>QuantPulse</title><pre style="white-space:pre-wrap;font:18px sans-serif">' + html.escape(text) + '</pre>', encoding='utf-8')
+    baseline.save_json(folder / 'latest.json', payload)
     return payload
 
 
-def paper(settings, folder, poll, once):
+def paper(settings, folder, poll, once, max_polls=None):
     settings.validate()
-    if poll < 5:
+    if not math.isfinite(poll) or poll < 5:
         raise ValueError('Polling interval must be >=5 seconds')
+    if max_polls is not None and max_polls < 1:
+        raise ValueError('max_polls must be positive')
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    # Hold a transaction through each poll: concurrent instances fail before reading state.
+    with single_instance(folder):
+        stop = folder / 'stop.request'
+        stop.unlink(missing_ok=True)
+        baseline.save_json(folder / 'runner.json', dict(pid=os.getpid(), started_at=int(time.time() * 1000)))
+        _paper_loop(settings, folder, poll, once, max_polls, stop)
+
+
+def _paper_loop(settings, folder, poll, once, max_polls, stop):
+    completed = 0
+    state = None
     with connect(folder / 'paper.sqlite') as db:
-        while True:
-            db.execute('BEGIN IMMEDIATE')
-            saved = db.execute('SELECT body FROM state WHERE id=1').fetchone()
-            state = json.loads(saved[0]) if saved else fresh_state(settings)
-            if state['settings'] != asdict(settings):
-                raise ValueError('Settings changed: use a new output folder to track the new experiment')
-            now = int(time.time() * 1000)
-            try:
-                bars = baseline.candles(public_api('market', 'candles', instId=settings.instrument, bar='1m', limit=100))
-                ticker = public_api('market', 'ticker', instId=settings.instrument)[0]
+        try:
+            while not stop.exists():
+                db.execute('BEGIN IMMEDIATE')
+                saved = db.execute('SELECT body FROM state WHERE id=1').fetchone()
+                state = json.loads(saved[0]) if saved else fresh_state(settings)
+                if state['settings'] != asdict(settings):
+                    raise ValueError('Settings changed: use a new output folder to track the new experiment')
                 now = int(time.time() * 1000)
-                action = step(state, bars, ticker, now)
-                for row in bars:
+                state['process'] = dict(pid=os.getpid(), status='running')
+                usable = False
+                try:
+                    bars = baseline.candles(public_api('market', 'candles', instId=settings.instrument, bar='1m', limit=100))
+                    ticker = public_api('market', 'ticker', instId=settings.instrument)[0]
+                    now = int(time.time() * 1000)
+                    action = step(state, bars, ticker, now)
+                    for row in bars:
+                        db.execute('INSERT OR REPLACE INTO bars VALUES (?,?)', (row['ts'], json.dumps(row)))
+                    db.execute('INSERT OR IGNORE INTO quotes VALUES (?,?,?)', (int(ticker['ts']), now, json.dumps(ticker)))
+                    state['last_action'] = action
+                    state['last_error'] = None
+                    usable = action != 'missing_or_stale_candles'
+                except (OSError, ValueError, RuntimeError, KeyError, IndexError) as error:
+                    state['errors'] += 1
+                    state['last_error'] = str(error)
+                    state['last_action'] = 'data_error'
+                now = int(time.time() * 1000)
+                observe(state, now, poll, usable)
+                db.execute('INSERT INTO decisions(received,body) VALUES (?,?)', (now, json.dumps(dict(action=state.get('last_action'), error=state['last_error'], quote=state['quote'], position=state['position'], equity=state['equity']))))
+                db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(state),))
+                db.commit()
+                write_report(state, folder, now)
+                print(state.get('last_action'), state['last_error'], flush=True)
+                completed += 1
+                if once or (max_polls is not None and completed >= max_polls):
+                    break
+                deadline = time.monotonic() + poll
+                while not stop.exists() and time.monotonic() < deadline:
+                    time.sleep(min(.5, max(0, deadline - time.monotonic())))
+        except KeyboardInterrupt:
+            pass
+        finally:
+            db.rollback()
+            saved = db.execute('SELECT body FROM state WHERE id=1').fetchone()
+            state = json.loads(saved[0]) if saved else None
+            if state is not None and state.get('process', {}).get('pid') == os.getpid():
+                state['process']['status'] = 'stopped'
+                if state.get('monitor'):
+                    state['monitor']['last_usable'] = None
+                db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(state),))
+                db.commit()
+                write_report(state, folder, int(time.time() * 1000))
+
+
+def paper_status(folder):
+    folder = Path(folder)
+    latest = folder / 'latest.json'
+    if not folder.exists():
+        return dict(status='not_started', live_approved=False)
+    now = int(time.time() * 1000)
+    try:
+        with single_instance(folder):
+            running = False
+    except RuntimeError:
+        running = True
+    if not latest.exists():
+        return dict(status='starting' if running else 'not_started', live_approved=False)
+    report = json.loads(latest.read_text(encoding='utf-8'))
+    runner_file = folder / 'runner.json'
+    if running and runner_file.exists():
+        runner = json.loads(runner_file.read_text(encoding='utf-8'))
+        if runner.get('pid') != (report.get('process') or {}).get('pid'):
+            return dict(status='starting', process=runner, live_approved=False)
+    monitor = report.get('monitoring') or {}
+    age = (now - monitor['last_attempt']) / 1000 if monitor.get('last_attempt') else None
+    status = 'stopped'
+    if running:
+        status = 'running' if age is not None and age <= max(60, monitor.get('poll_seconds', 10) * 3) else 'unresponsive'
+        if status == 'running' and report.get('last_error'):
+            status = 'data_error'
+    return dict(status=status, process=report.get('process'), heartbeat_age_seconds=age,
+                last_error=report.get('last_error'), last_action=report.get('last_action'),
+                strategy=report['strategy'], balance=report['cumulative_realized_balance'],
+                errors=report['errors'], usable_observations=sum(d['usable'] for d in monitor.get('days', {}).values()),
+                coverage=coverage({'monitor': monitor}, now),
+                quote_age_seconds=(report.get('quote_age_seconds') or 0) + (now - report['generated_at']) / 1000
+                if report.get('quote_age_seconds') is not None else None,
+                live_approved=False)
+
+
+def fetch_history(settings, folder, requested):
+    """Resume one frozen, paginated dataset without mixing instruments."""
+    if not 1 <= requested <= 100000:
+        raise ValueError('rows must be 1..100000')
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    error = None
+    with single_instance(folder), connect(folder / 'history.sqlite') as db:
+        saved = db.execute('SELECT body FROM state WHERE id=1').fetchone()
+        metadata = json.loads(saved[0]) if saved else dict(instrument=settings.instrument,
+            api_base=API_BASE, source='exchange', started_at=int(time.time() * 1000), after=None)
+        if metadata['instrument'] != settings.instrument or metadata['api_base'] != API_BASE:
+            raise ValueError('Dataset source changed: use a new output folder')
+        try:
+            while db.execute('SELECT COUNT(*) FROM bars').fetchone()[0] < requested:
+                params = dict(instId=settings.instrument, bar='1m', limit=100)
+                if metadata['after'] is not None:
+                    params['after'] = metadata['after']
+                page = public_api('market', 'history-candles', **params)
+                if not page:
+                    break
+                oldest = min(int(row[0]) for row in page)
+                if metadata['after'] is not None and oldest >= metadata['after']:
+                    raise ValueError('History pagination did not advance')
+                batch = baseline.candles(page)
+                validate_bars(batch, continuous=False)
+                for row in batch:
                     db.execute('INSERT OR REPLACE INTO bars VALUES (?,?)', (row['ts'], json.dumps(row)))
-                db.execute('INSERT OR IGNORE INTO quotes VALUES (?,?,?)', (int(ticker['ts']), now, json.dumps(ticker)))
-                state['last_action'] = action
-                state['last_error'] = None
-            except (OSError, ValueError, RuntimeError, KeyError, IndexError) as error:
-                state['errors'] += 1
-                state['last_error'] = str(error)
-                state['last_action'] = 'data_error'
-            db.execute('INSERT INTO decisions(received,body) VALUES (?,?)', (now, json.dumps(dict(action=state.get('last_action'), error=state['last_error'], quote=state['quote'], position=state['position'], equity=state['equity']))))
-            db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(state),))
-            db.commit()
-            write_report(state, folder, now)
-            print(state.get('last_action'), state['last_error'], flush=True)
-            if once:
-                return
-            time.sleep(poll)
+                metadata['after'] = oldest
+                db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(metadata),))
+                db.commit()
+                print('Confirmed candles:', db.execute('SELECT COUNT(*) FROM bars').fetchone()[0], flush=True)
+                time.sleep(.25)
+        except (OSError, ValueError, RuntimeError, KeyError, IndexError) as failure:
+            error = str(failure)
+        rows = [json.loads(row[0]) for row in db.execute('SELECT body FROM bars ORDER BY ts')][-requested:]
+        temp = folder / 'candles.csv.tmp'
+        baseline.write_csv(temp, rows)
+        temp.replace(folder / 'candles.csv')
+        quality = dict(**metadata, requested=requested, **validate_bars(rows, continuous=False),
+                       complete=len(rows) >= requested, error=error,
+                       first_ts=rows[0]['ts'] if rows else None, last_ts=rows[-1]['ts'] if rows else None,
+                       exported_at=int(time.time() * 1000),
+                       csv_sha256=hashlib.sha256((folder / 'candles.csv').read_bytes()).hexdigest())
+        baseline.save_json(folder / 'quality.json', quality)
+    return quality
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['check', 'fetch', 'compare', 'paper'])
+    parser.add_argument('command', choices=['check', 'fetch', 'compare', 'paper', 'status', 'stop'])
     parser.add_argument('--instrument', default='NVDA-USDT-SWAP')
     parser.add_argument('--input')
     parser.add_argument('--source', choices=['synthetic', 'exchange'])
@@ -347,38 +481,29 @@ def main():
     parser.add_argument('--rows', type=int, default=10000)
     parser.add_argument('--poll', type=int, default=10)
     parser.add_argument('--once', action='store_true')
+    parser.add_argument('--max-polls', type=int, help='Stop after this many polls (including errors)')
     parser.add_argument('--funding-per-hour', type=float, default=0)
     args = parser.parse_args()
     settings = Settings(instrument=args.instrument, strategy=args.strategy, funding_per_hour=args.funding_per_hour)
     settings.validate()
     folder = Path(args.out)
     folder.mkdir(parents=True, exist_ok=True)
+    if args.command == 'status':
+        print(json.dumps(paper_status(folder), indent=2, ensure_ascii=False))
+        return 0
+    if args.command == 'stop':
+        (folder / 'stop.request').touch()
+        print('Stop requested; an in-flight public request may take up to 30 seconds.')
+        return 0
     if args.command == 'check':
         result = diagnose(settings)
         baseline.save_json(folder / 'health.json', result)
         print(json.dumps(result, indent=2))
         return 0 if result['status'] == 'available' else 2
     if args.command == 'fetch':
-        if not 1 <= args.rows <= 100000:
-            parser.error('--rows must be 1..100000')
-        records = {}
-        after = None
-        while len(records) < args.rows:
-            params = dict(instId=args.instrument, bar='1m', limit=100)
-            if after is not None:
-                params['after'] = after
-            page = public_api('market', 'history-candles', **params)
-            if not page:
-                break
-            records.update({row['ts']: row for row in baseline.candles(page)})
-            oldest = min(int(row[0]) for row in page)
-            if after is not None and oldest >= after:
-                break
-            after = oldest
-            time.sleep(.25)
-        rows = sorted(records.values(), key=lambda row: row['ts'])[-args.rows:]
-        baseline.write_csv(folder / 'candles.csv', rows)
-        baseline.save_json(folder / 'quality.json', dict(requested=args.rows, **validate_bars(rows, continuous=False)))
+        quality = fetch_history(settings, folder, args.rows)
+        print(json.dumps(quality, indent=2))
+        return 0 if quality['complete'] and not quality['gaps'] and not quality['error'] else 2
     elif args.command == 'compare':
         if not args.input or not args.source:
             parser.error('compare requires --input and explicit --source')
@@ -386,7 +511,7 @@ def main():
         baseline.save_json(folder / 'comparison.json', result)
         print('Selected using development data:', result['selected_on_development'])
     else:
-        paper(settings, folder, args.poll, args.once)
+        paper(settings, folder, args.poll, args.once, args.max_polls)
     return 0
 
 

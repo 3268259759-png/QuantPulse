@@ -1,4 +1,44 @@
-# QuantPulse v0.1.0 — 5-minute quantitative research lab
+# QuantPulse v0.3.0 — local research and paper observation
+
+## v0.3 本机持续观察版
+
+双击 `start-paper.cmd` 在后台启动**空仓观察**（50 USDT 虚拟本金），
+双击 `status-paper.cmd` 查运行状态，`stop-paper.cmd` 请求停止。
+也可在项目目录执行 `python manage.py start / status / stop`（每次选一个子命令）。
+报告保存在 `reports/forward-cash-v03/latest.html`，流水为同目录的 `paper.sqlite`。
+关闭终端不影响后台进程；关机/休眠会中断采样，开机后需再次启动。
+本版不修改系统休眠设置，不安装开机服务。
+
+空仓是延续 v0.2 的选择；本轮不根据更多历史结果自动切换策略。
+活动策略仍可用 `lab.py paper --strategy ... --out 新目录` 单独研究。
+实际资金费仍是未核实假设，Freqtrade 接入仍待完成。
+
+```sh
+python lab.py fetch --rows 10000 --out data/real-10000-v03
+python lab.py compare --input data/real-10000-v03/candles.csv --source exchange --out reports/research-v03
+python lab.py paper --strategy cash --out reports/bounded-check --poll 5 --max-polls 3
+python lab.py status --out reports/bounded-check
+```
+
+下载按页提交到 `history.sqlite`，失败后重跑同一命令可续传。
+每个目录固定一个来源和标的；想取新的截止时点，请使用新目录。
+`quality.json` 记录请求数、实际根数、时间范围、缺口、CSV 校验值和错误；
+不足请求数、存在缺口或下载失败均返回非零退出码。
+扩展历史可能包含先前查看过的数据，不能自动当作全新的独立样本外证据。
+
+持续观察使用操作系统进程锁防重复运行，异常退出后锁自动释放。
+报告中的覆盖率是**观察覆盖估计**：只累计相邻有效采样之间、
+不超过 `max(30秒, 3×轮询间隔)` 的时间；错误、长间隔和重启不补计。
+它不证明两次采样之间行情始终可用。状态查询以锁和当前心跳年龄判断进程状态，
+`data_error` 表示进程在运行但行情失败。停止请求要等正在执行的网络请求结束。
+持仓按观测到的净清算权益更新回撤峰值；历史回测仍是平仓回撤。
+
+行情使用 [OKX 官方 REST 域名](https://www.okx.com/docs-v5/en/#overview-production-trading-services)
+`https://openapi.okx.com`，保持 HTTPS 证书校验。2026-12-02 本机请求遇到
+`CERTIFICATE_VERIFY_FAILED: self-signed certificate`，因此本轮 10,000 根下载尚未成功，
+3 次真实联网观察均记为错误，不能据此声称已完成有效的全天模拟。
+
+## v0.1 baseline and earlier methodology
 
 **Research only. Local paper trading; no API keys, real orders, leverage or funds.**
 
