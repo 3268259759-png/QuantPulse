@@ -44,3 +44,68 @@ Official API documentation: https://www.okx.com/docs-v5/en/
 Fee reference: https://www.okx.com/help/stock-perpetuals-faq
 
 MIT license. No affiliation with OKX or NVIDIA.
+
+## v0.2.0 research and paper lab
+
+Run from the project directory with Python 3.10+; no additional dependencies.
+
+```sh
+python -m unittest discover -s tests -v
+python lab.py check
+python lab.py fetch --rows 10000 --out data/public
+python lab.py compare --input data/public/candles.csv --source exchange
+python lab.py paper --strategy trend --out reports/trend --once
+python lab.py paper --strategy trend --out reports/trend
+```
+
+For an offline pipeline check, use `python quantpulse.py demo`, then
+`python lab.py compare --input data/synthetic.csv --source synthetic`.
+Results from synthetic data only test software behavior. Select a strategy on
+the development partition before inspecting the holdout. The lab compares cash,
+the original momentum signal, a 20-minute breakout and a mean-reversion rule.
+Each uses identical exits (1% stop, 2% target, 60-minute timeout) and costs.
+These are fixed research candidates, not validated profitable settings.
+
+Historical cost assumptions are 5 bps fee per side, 2 bps adverse slippage per
+side and 4 bps full spread; the stress case triples slippage. Funding defaults
+to an explicitly unverified zero scenario: set `--funding-per-hour` to a signed
+hourly rate for scenario testing. Observed exchange funding integration remains
+pending. OHLC exits use stop-first ambiguity handling, worse opening price for
+stop gaps, and forced liquidation at the end of a partition. Drawdown in the
+comparison is closed-trade drawdown. It omits intrabar equity excursions.
+
+`check` writes contract metadata, minimum order notional and availability to
+`reports/lab/health.json`. It returns exit code 2 on unavailable access. An API
+access failure does not establish whether the instrument exists. Freqtrade's
+specific NVDA contract compatibility remains unverified. This release uses the
+existing standard-library simulator while that integration is pending.
+
+Paper mode uses actual bid/ask quotes, one position, 50 virtual USDT, at most
+25 USDT notional and 10 entries per UTC day. A realized daily loss of 1 USDT
+pauses entries. The simulation also latches an entry pause at 10% observed
+marked-equity drawdown; existing positions continue to follow their exit rules.
+These are simulation settings. Quotes older than 30 seconds cannot execute.
+Data gaps suspend entries. New experiments require a new output directory.
+State and observed quotes/candles persist transactionally in `paper.sqlite`.
+SQLite serializes updates; a second process can fail with a lock timeout.
+Use one process per experiment. Interrupted polls leave the last committed
+state intact. No missed trade is reconstructed after an offline period.
+
+Open `reports/trend/latest.html` for the Chinese report; UTC daily JSON and MD
+files are beside it. Transfer the report file to your phone to view it. A live
+phone connection or message push is not included. Successful poll counts and
+last quote age are shown; they are not claims of uninterrupted coverage.
+Reports regenerate while the process runs, including on zero-trade days and
+API errors. Reports cannot be generated while the machine is asleep/offline.
+Keep the computer awake during the intended observation session.
+
+On 2026-12-02 an initial OKX request returned HTTP 403. Later requests
+succeeded: contract state was live, 1,000 confirmed minute bars downloaded,
+and a real-quote paper poll persisted successfully. Minimum order notional at
+the checked ask was about 1.5343 USDT. These are point-in-time observations.
+The first short holdout was negative for all three active candidates; cash was
+selected on the development segment. See DEVELOPMENT.md for measured results.
+Implementation follows the project plan. Pending work: Freqtrade runtime
+compatibility, exchange funding and quantity precision in paper fills,
+continuous uptime measurement, validated real-data results, and exchange demo
+order reconciliation. Real trading remains subject to a separate user decision.
