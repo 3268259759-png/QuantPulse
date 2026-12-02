@@ -9,7 +9,7 @@ Continued from local commit `a1d2a73`. Trusted HTTPS requests succeeded during t
 - Historical funding now supports discrete settlement reconstruction rather than only a constant hourly assumption. Positive rates debit long positions and negative rates credit them. Boundary convention: entry strictly before settlement; exit at settlement included. Actual assessment may occur later than nominal timestamps, and minute mark opens approximate the settlement mark; this is not private-account bill reconciliation.
 - Both backtest and paper can enforce a frozen public instrument snapshot: contract-size conversion, quantity-step rounding down, minimum quantity, maximum market size, and adverse price-tick rounding. Unsupported inverse/multiplier contracts fail. Backtest sizing uses a present snapshot, not a verified history of changing instrument rules.
 - Public contract check succeeded. At that check `ctVal=1`, `minSz=0.01`, `lotSz=0.01`, `tickSz=0.01`; minimum notional was approximately 1.5301 USDT. A real-quote cash poll with this snapshot persisted successfully and closed cleanly.
-- **34 local tests passed**, including signed settlement charges, no double counting, coverage/source guards, mark-data resumption, unknown-rate handling and rounded backtest/paper fills. New GitHub CI has not run.
+- **34 local tests passed**, including signed settlement charges, no double counting, coverage/source guards, mark-data resumption, unknown-rate handling and rounded backtest/paper fills. GitHub Actions records CI acceptance separately.
 - Added Chinese research Markdown/HTML output and a compact committed evidence summary at `evidence/research-v031-summary.json`.
 
 Measured comparison, with 50 fictional USDT per partition, 5 bps fee/side, 2 bps slippage/side, 4 bps full spread, current instrument sizing and reconstructed settlement costs:
@@ -27,7 +27,7 @@ Optional Freqtrade adapter: the pinned official image actually ran Freqtrade 202
 
 Separate full-engine acceptance succeeded: after leverage-tier initialization and wallet sync, the cash adapter entered `RUNNING` at 10:32:39 UTC and emitted successive running heartbeats at 10:32:49 and 10:33:51 UTC. The local dry-run SQLite database contained zero trades and zero orders. The virtual wallet is configured at 50 USDT, with no API keys or public service ports. `evidence/freqtrade-v031-runtime.json` records this short runtime acceptance. The Docker cash observer and standard-library cash observer remain separate, active local experiments. The standard observer had 615 usable observations and approximately 6,930 seconds of estimated observation coverage at the recorded check, while retaining earlier errors; this is not full-day uptime.
 
-GitHub publication remains blocked by write access; Windows Computer Use ended because it could not reliably identify the browser URL. No more UI input was attempted.
+Delivery uses the `codex/v03-continuous-paper` development branch; check its GitHub Actions runs for current CI results. Older delivery blockers below describe earlier checkpoints. Windows Computer Use was stopped when it could not reliably identify the browser URL; no further UI input was attempted.
 
 ## v0.3.0 local observation development — 2026-12-02
 
