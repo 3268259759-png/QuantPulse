@@ -1,0 +1,16 @@
+name: quantpulse
+services:
+  quantpulse-freqtrade:
+    image: freqtradeorg/freqtrade@sha256:ee69075f99d261fb16f8c2ff5f39d1bdc38b3ef0f648ac135fa0d3505fbafc71
+    restart: "no"
+    cpus: 1.0
+    mem_limit: 1g
+    volumes:
+      - ./:/quantpulse:ro
+      - ./reports/freqtrade:/freqtrade/user_data
+    command: >-
+      trade
+      --config /quantpulse/adapters/freqtrade/config.cash.json
+      --strategy-path /quantpulse/adapters/freqtrade
+      --db-url sqlite:////freqtrade/user_data/trades.sqlite
+      --logfile /freqtrade/user_data/freqtrade.log

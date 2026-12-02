@@ -1,0 +1,33 @@
+{
+  "strategy": "QuantPulseCash",
+  "timeframe": "1m",
+  "max_open_trades": 1,
+  "stake_currency": "USDT",
+  "stake_amount": 25,
+  "tradable_balance_ratio": 1.0,
+  "dry_run": true,
+  "dry_run_wallet": 50,
+  "trading_mode": "futures",
+  "margin_mode": "isolated",
+  "cancel_open_orders_on_exit": true,
+  "force_entry_enable": false,
+  "unfilledtimeout": {"entry": 10, "exit": 10, "unit": "minutes"},
+  "entry_pricing": {"price_side": "other", "use_order_book": true, "order_book_top": 1},
+  "exit_pricing": {"price_side": "other", "use_order_book": true, "order_book_top": 1},
+  "order_types": {"entry": "market", "exit": "market", "stoploss": "market", "stoploss_on_exchange": false},
+  "exchange": {
+    "name": "okx",
+    "key": "",
+    "secret": "",
+    "password": "",
+    "ccxt_config": {"hostname": "openapi.okx.com", "enableRateLimit": true, "timeout": 15000, "options": {"fetchMarkets": {"types": ["swap"]}}},
+    "ccxt_async_config": {"hostname": "openapi.okx.com", "enableRateLimit": true, "timeout": 15000, "options": {"fetchMarkets": {"types": ["swap"]}}},
+    "pair_whitelist": ["NVDA/USDT:USDT"],
+    "pair_blacklist": []
+  },
+  "pairlists": [{"method": "StaticPairList"}],
+  "telegram": {"enabled": false, "token": "", "chat_id": ""},
+  "bot_name": "QuantPulse-cash-observation",
+  "initial_state": "running",
+  "internals": {"process_throttle_secs": 10}
+}
