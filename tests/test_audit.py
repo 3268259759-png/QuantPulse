@@ -118,6 +118,10 @@ class TestAudit(unittest.TestCase):
                 db.execute('INSERT INTO state VALUES(1,?)', ('broken json',))
             result = audit.generate(root, now=100000)
             self.assertIn('source_error', result['standard'])
+            with lab.connect(root/'paper.sqlite') as db:
+                db.execute('UPDATE state SET body=?',('[]',))
+            result = audit.generate(root, now=100000)
+            self.assertIn('source_error', result['standard'])
 
     def test_error_categories(self):
         self.assertEqual(error_category('OKX HTTP 403'), 'http_forbidden')
@@ -138,7 +142,7 @@ class TestAudit(unittest.TestCase):
             self.assertFalse(result['live_approved'])
 
     def test_audit_failure_does_not_interrupt_paper_state_commit(self):
-        with tempfile.TemporaryDirectory() as directory, patch('lab.public_api',side_effect=RuntimeError('offline')), patch('audit.generate',side_effect=OSError('report unavailable')) as generate:
+        with tempfile.TemporaryDirectory() as directory, patch('lab.public_api',side_effect=RuntimeError('offline')), patch('audit.generate',side_effect=TypeError('report unavailable')) as generate:
             lab.paper(lab.Settings(),directory,5,True,audit_reports=True)
             with lab.connect(Path(directory)/'paper.sqlite') as db:
                 state=json.loads(db.execute('SELECT body FROM state').fetchone()[0])

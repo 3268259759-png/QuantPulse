@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent
 USABLE_ACTIONS = {'no_signal', 'already_processed', 'risk_pause', 'wide_spread',
                   'paper_entry', 'position_managed', 'below_minimum_order'}
 CATEGORY_NAMES = dict(tls_verification='证书校验失败', http_forbidden='接口拒绝访问',
-    rate_limit='请求限流', timeout='连接超时', invalid_quote='报价无效或过期',
+    rate_limit='请求限流', server_error='接口服务错误', timeout='连接超时', invalid_quote='报价无效或过期',
     invalid_candles='分钟线数据异常', transport='网络连接失败', other='其他错误',
     unusable_data='行情不足或不可用')
 
@@ -49,6 +49,8 @@ def window_audit(records, started_at, now, hours=24):
     start = max(now - requested_ms, min(started_at, now))
     intervals, errors = [], Counter()
     attempts = usable = legacy = clock_reversals = future = 0
+    transport_polls = 0
+    transport, attempt_failures = Counter(), Counter()
     previous = None
     last_received = None
     latest_usable = False
@@ -69,6 +71,15 @@ def window_audit(records, started_at, now, hours=24):
             if not good:
                 errors[error_category(body.get('error')) or 'unusable_data'] += 1
             latest_usable = good
+            stats = body.get('transport')
+            fields = ('requests','attempts','recovered_requests','failed_requests')
+            if isinstance(stats, dict) and all(isinstance(stats.get(k), int) and stats[k] >= 0 for k in fields):
+                if not isinstance(stats.get('failures_by_category', {}), dict):
+                    raise ValueError('Invalid transport failure counters')
+                transport_polls += 1
+                transport.update({key: stats[key] for key in fields})
+                attempt_failures.update({k:v for k,v in stats.get('failures_by_category', {}).items()
+                                         if isinstance(v,int) and v >= 0})
         if good and previous is not None:
             before, previous_body = previous
             if 0 < received - before <= min(interval_limit(body), interval_limit(previous_body)):
@@ -97,6 +108,7 @@ def window_audit(records, started_at, now, hours=24):
         evaluated_seconds=evaluated, observed_seconds=observed,
         observation_coverage_pct=round(observed / evaluated * 100, 4) if evaluated else 0,
         attempts=attempts, usable_samples=usable, legacy_samples=legacy,
+        transport_recorded_polls=transport_polls, transport=dict(transport), transport_attempt_failures=dict(attempt_failures),
         error_categories=dict(errors), clock_reversals=clock_reversals, future_records=future,
         latest_decision_usable=latest_usable, last_received=last_received,
         outage_count=len(gaps), longest_outage_seconds=max((g['seconds'] for g in gaps), default=0),
@@ -116,12 +128,16 @@ def standard_snapshot(folder, now, hours=24, minimum_coverage=95):
         if not saved:
             return dict(passed=False, source_error='No persisted state')
         state = json.loads(saved[0])
+        if not isinstance(state, dict) or not isinstance(state.get('settings'), dict):
+            raise ValueError('Invalid persisted state structure')
         first = db.execute('SELECT MIN(received) FROM decisions').fetchone()[0]
         started = min(first, state.get('monitor', {}).get('started_at', first)) if first is not None else now
         requested_start = now - int(hours * 3600000)
         predecessor = db.execute('SELECT received,body FROM decisions WHERE received < ? ORDER BY id DESC LIMIT 1', (requested_start,)).fetchall()
         rows = db.execute('SELECT received,body FROM decisions WHERE received >= ? ORDER BY id', (requested_start,)).fetchall()
         records = [(ts, json.loads(body)) for ts, body in predecessor + rows]
+        if any(not isinstance(body,dict) for _,body in records):
+            raise ValueError('Invalid persisted decision structure')
     stats = window_audit(records, started, now, hours)
     try:
         with single_instance(folder):
@@ -256,6 +272,9 @@ def generate(paper_folder, freqtrade_folder=None, out=None, now=None, hours=24, 
                 'heartbeat_fresh':'采样心跳过期','quote_fresh':'报价不可用','latest_sample_usable':'最新采样不可用',
                 'clock_order_valid':'时钟或记录顺序异常'}[k] for k,v in standard['checks'].items() if not v)]
         lines += ['', '错误分类：'] + [f'- {CATEGORY_NAMES.get(k,k)}：{v} 次' for k,v in standard['error_categories'].items()]
+        transport = standard['transport']
+        lines += ['', f'请求统计覆盖 {standard["transport_recorded_polls"]} 次新版本采样：请求 {transport.get("requests",0)} 次、尝试 {transport.get("attempts",0)} 次、重试恢复 {transport.get("recovered_requests",0)} 次、最终失败 {transport.get("failed_requests",0)} 次。',
+                  '失败尝试单独保留，不与失败采样次数相加；旧记录不补造请求统计。']
         lines += ['', '最长观察缺口（北京时间）：', '| 开始 | 结束 | 秒 |', '|---|---|---:|']
         lines += [f'| {local_time(g["start"])} | {local_time(g["end"])} | {g["seconds"]:.1f} |' for g in standard['longest_outages']]
     fq_status = '运行中' if fq['running'] is True else ('已停止' if fq['running'] is False else '未确认')

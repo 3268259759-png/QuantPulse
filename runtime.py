@@ -13,6 +13,7 @@ def error_category(error):
         (('certificate_verify_failed', 'certificate verify failed'), 'tls_verification'),
         (('http 403', 'http error 403'), 'http_forbidden'),
         (('http 429', 'http error 429'), 'rate_limit'),
+        (('http 500', 'http 502', 'http 503', 'http 504', 'http error 500', 'http error 502', 'http error 503', 'http error 504'), 'server_error'),
         (('timed out', 'timeout'), 'timeout'),
         (('stale or invalid quote',), 'invalid_quote'),
         (('missing minutes', 'candle timestamp', 'ohlcv'), 'invalid_candles'),

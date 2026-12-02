@@ -12,16 +12,15 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 import quantpulse as baseline
 import accounting
+from public_client import ORIGIN, PublicClient, counter_delta
 from runtime import coverage, data_health, error_category, observe, single_instance
 
-VERSION = '0.3.2'
-API_BASE = 'https://openapi.okx.com'
+VERSION = '0.3.3'
+API_BASE = ORIGIN
+PUBLIC_CLIENT = PublicClient(user_agent='QuantPulse/' + VERSION)
 STRATEGIES = ('cash', 'momentum', 'trend', 'reversion')
 
 
@@ -49,15 +48,7 @@ class Settings:
 
 
 def public_api(section, endpoint, **params):
-    url = API_BASE + '/api/v5/' + section + '/' + endpoint + '?' + urlencode(params)
-    try:
-        with urlopen(Request(url, headers={'User-Agent': 'QuantPulse/' + VERSION}), timeout=15) as response:
-            result = json.load(response)
-    except HTTPError as error:
-        raise RuntimeError(f'OKX HTTP {error.code}: public market access unavailable') from error
-    if result.get('code') != '0' or not isinstance(result.get('data'), list):
-        raise RuntimeError('Invalid public API response')
-    return result['data']
+    return PUBLIC_CLIENT.get(section, endpoint, **params)
 
 
 def validate_bars(rows, continuous=True):
@@ -380,6 +371,7 @@ def write_report(state, folder, now):
     payload['contract_spec'] = state.get('contract_spec')
     payload['sizing_mode'] = 'frozen_contract_spec' if state.get('contract_spec') else 'fractional_legacy'
     payload['health'] = data_health(state, now)
+    payload['transport'] = state.get('transport')
     daily = state.get('monitor', {}).get('days', {}).get(day, {})
     payload['usable_polls'] = daily.get('usable', 0)
     payload['attempted_polls'] = daily.get('attempts', 0)
@@ -395,6 +387,7 @@ def write_report(state, folder, now):
                       f'观察覆盖估计 {payload["coverage"]["observation_coverage_pct"]:.2f}%，累计观察 {payload["coverage"]["observed_seconds"]:.0f} 秒。',
                       '覆盖估计仅累计相邻有效采样间隔；断网、休眠和错误不补造交易。',
                       '资金费为未核实的小时费率假设，尚未接入交易所实际结算。',
+                      '请求重试统计：' + (f'本次进程 {state["transport"]["requests"]} 次请求、{state["transport"]["attempts"]} 次尝试、{state["transport"]["recovered_requests"]} 次重试恢复。' if state.get('transport') else '尚未记录'),
                       '最近动作：' + str(payload['last_action']), '最近错误：' + str(state['last_error'])])
     (folder / (day + '.md')).write_text(text, encoding='utf-8')
     audit_link = '<p><a href="audit/latest.html">查看持续观察验收报告</a></p>' if (folder / 'audit' / 'latest.html').exists() else ''
@@ -438,6 +431,7 @@ def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec, au
                     raise ValueError('Contract sizing changed: use a new output folder')
                 now = int(time.time() * 1000)
                 state['process'] = dict(pid=os.getpid(), status='running')
+                transport_before = PUBLIC_CLIENT.snapshot()
                 usable = False
                 try:
                     bars = baseline.candles(public_api('market', 'candles', instId=settings.instrument, bar='1m', limit=100))
@@ -455,11 +449,13 @@ def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec, au
                     state['last_error'] = str(error)
                     state['last_action'] = 'data_error'
                 now = int(time.time() * 1000)
+                state['transport'] = PUBLIC_CLIENT.snapshot()
+                transport_delta = counter_delta(transport_before, state['transport'])
                 observe(state, now, poll, usable)
                 state['consecutive_unusable_polls'] = 0 if usable else state.get('consecutive_unusable_polls', 0) + 1
                 if usable:
                     state['last_usable_received'] = now
-                db.execute('INSERT INTO decisions(received,body) VALUES (?,?)', (now, json.dumps(dict(action=state.get('last_action'), error=state['last_error'], error_category=error_category(state['last_error']), usable=usable, poll_seconds=poll, quote=state['quote'], position=state['position'], equity=state['equity']))))
+                db.execute('INSERT INTO decisions(received,body) VALUES (?,?)', (now, json.dumps(dict(action=state.get('last_action'), error=state['last_error'], error_category=error_category(state['last_error']), usable=usable, poll_seconds=poll, transport=transport_delta, quote=state['quote'], position=state['position'], equity=state['equity']))))
                 db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(state),))
                 db.commit()
                 write_report(state, folder, now)
@@ -467,7 +463,7 @@ def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec, au
                     import audit
                     try:
                         audit.generate(folder, now=now)
-                    except (OSError, ValueError, sqlite3.Error) as error:
+                    except Exception as error:
                         print('Audit report unavailable:', error, flush=True)
                     last_audit = now
                 print(state.get('last_action'), state['last_error'], flush=True)
@@ -494,7 +490,7 @@ def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec, au
                     import audit
                     try:
                         audit.generate(folder)
-                    except (OSError, ValueError, sqlite3.Error) as error:
+                    except Exception as error:
                         print('Final audit unavailable:', error, flush=True)
 
 

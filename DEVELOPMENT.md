@@ -1,5 +1,16 @@
 # QuantPulse development record
 
+## v0.3.3 bounded public-request recovery — 2026-12-02
+
+- Added a standard-library public GET client fixed to the official API origin, with default verified HTTPS and no HTTP redirects. No mirror failover, custom CA, verification bypass or global network setting changes.
+- Up to three attempts use a 20-second retry window and at most 10 seconds per socket blocking operation, with 0.5/1-second default delays. Transient network/TLS and selected HTTP failures can retry; permanent forbidden responses, invalid envelopes and oversized bodies fail. Socket-operation timeouts do not provide an OS-level hard wall-clock deadline for streaming responses.
+- Retry-After delays are honored. Origin cooldowns persist across logical requests within the same process, so a long rate-limit delay is not ignored by the next poll.
+- Persisted per-poll request/attempt/recovery/failure counters separately from poll outcome. Reports retain failed attempts even when recovery yields usable data. Historical records without request metrics remain explicitly uncounted in those metrics.
+- Report-generation exceptions are isolated from the committed paper state; malformed persisted source structures fail acceptance rather than being interpreted as healthy data.
+- 56 local tests passed, covering bounded TLS retries with no accepted unverified response, fixed-origin GETs, redirect rejection, HTTP 403 fail-fast, Retry-After cooldown, budget exhaustion, envelope/size rejection, statistics isolation, and persistence of failed attempts on recovered polls.
+- Short real-market smoke: eight requests returned eight fresh quotes, each on its first attempt. This exercises real trusted connectivity but does not establish retry effectiveness or longer-term coverage improvement. Evidence includes the smoke and subsequent live process metrics in `evidence/transport-v033-smoke.json`.
+- Production restart acceptance retained 50 fictional USDT and earlier poll errors/observations. Fourteen logical requests and fourteen attempts across seven polls were observed in both persisted state and the rolling audit; no retries were needed in that short production snapshot. Engineering acceptance remained false.
+
 ## v0.3.2 observation acceptance — 2026-12-02
 
 - Added a read-only SQLite audit of the requested rolling window, clipping predecessor intervals at the boundary, excluding errors/stale quotes/long gaps, and merging overlaps caused by clock rollback. Legacy decisions use conservative inference and a 30-second adjacency cap; new decisions explicitly persist usability and poll interval.
