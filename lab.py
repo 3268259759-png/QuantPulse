@@ -17,9 +17,10 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import quantpulse as baseline
+import accounting
 from runtime import coverage, observe, single_instance
 
-VERSION = '0.3.0'
+VERSION = '0.3.1'
 API_BASE = 'https://openapi.okx.com'
 STRATEGIES = ('cash', 'momentum', 'trend', 'reversion')
 
@@ -106,8 +107,15 @@ def net_pnl(entry, exit_price, notional, duration_ms, settings):
     return quantity * (exit_price - entry) - fees - funding, fees, funding
 
 
-def simulate(rows, settings):
+def simulate(rows, settings, funding_ledger=None, contract_spec=None):
     settings.validate()
+    if contract_spec is not None:
+        contract_spec = accounting.contract_spec(contract_spec, settings.instrument)
+    if funding_ledger and settings.funding_per_hour:
+        raise ValueError('Settlement ledger and hourly funding scenario cannot be combined')
+    if funding_ledger and rows and not (funding_ledger['coverage_start'] <= rows[0]['ts']
+            and rows[-1]['ts'] + 60000 <= funding_ledger['coverage_end']):
+        raise ValueError('Candles lie outside declared funding coverage')
     equity = 50.0
     peak = equity
     halted = False
@@ -121,8 +129,14 @@ def simulate(rows, settings):
         if halted or counts.get(current_day, 0) >= 10 or losses.get(current_day, 0) >= 1 or not buy_signal(history, settings.strategy):
             index += 1
             continue
-        entry = rows[index]['open'] * (1 + settings.spread / 2) * (1 + settings.slippage)
-        notional = min(25.0, equity / (1 + settings.fee))
+        raw_entry = rows[index]['open'] * (1 + settings.spread / 2)
+        entry = accounting.execution_price(raw_entry, settings.slippage, contract_spec, True) if contract_spec else raw_entry * (1 + settings.slippage)
+        budget = min(25.0, equity / (1 + settings.fee))
+        size = accounting.size_order(contract_spec, entry, budget) if contract_spec else dict(notional=budget)
+        if size is None:
+            index += 1
+            continue
+        notional = size['notional']
         end = min(len(rows), index + settings.hold_minutes)
         reason = 'end_of_data'
         for cursor in range(index, end):
@@ -143,8 +157,11 @@ def simulate(rows, settings):
             if cursor == index + settings.hold_minutes - 1:
                 reason = 'timeout'
         exit_ts = rows[cursor]['ts'] + 60000
-        exit_price = raw_exit * (1 - settings.slippage)
+        exit_price = accounting.execution_price(raw_exit, settings.slippage, contract_spec, False) if contract_spec else raw_exit * (1 - settings.slippage)
         net, fees, funding = net_pnl(entry, exit_price, notional, exit_ts - rows[index]['ts'], settings)
+        if funding_ledger:
+            funding = accounting.funding_charge(funding_ledger, rows[index]['ts'], exit_ts, notional / entry)
+            net -= funding
         equity += net
         peak = max(peak, equity)
         halted = equity <= peak * .90
@@ -152,7 +169,7 @@ def simulate(rows, settings):
         exit_day = baseline.day(exit_ts)
         losses[exit_day] = losses.get(exit_day, 0) - net
         trades.append(dict(entry_ts=rows[index]['ts'], exit_ts=exit_ts, entry=entry, exit=exit_price,
-                           notional=notional, net=net, fees=fees, funding=funding, reason=reason))
+                           **size, net=net, fees=fees, funding=funding, reason=reason))
         index = cursor + 1
     result = baseline.stats(trades)
     positive = [trade['net'] for trade in trades if trade['net'] > 0]
@@ -162,10 +179,14 @@ def simulate(rows, settings):
     return result
 
 
-def compare(rows, source, settings):
+def compare(rows, source, settings, funding_ledger=None, contract_spec=None):
     validate_bars(rows)
     if len(rows) < 300:
         raise ValueError('Need at least 300 continuous minutes')
+    if funding_ledger is not None:
+        funding_ledger = accounting.funding_ledger(funding_ledger, settings.instrument, source)
+    if contract_spec is not None:
+        contract_spec = accounting.contract_spec(contract_spec, settings.instrument)
     split = int(len(rows) * .7)
     # No position or label crosses the split. Both partitions start with warmup.
     partitions = {'development': rows[:split], 'holdout': rows[split:]}
@@ -174,14 +195,20 @@ def compare(rows, source, settings):
         config = Settings(**{**asdict(settings), 'strategy': strategy})
         results[strategy] = {}
         for name, partition in partitions.items():
-            results[strategy][name] = simulate(partition, config)
+            results[strategy][name] = simulate(partition, config, funding_ledger, contract_spec)
         stressed = Settings(**{**asdict(config), 'slippage': config.slippage * 3})
-        results[strategy]['holdout_stressed'] = simulate(partitions['holdout'], stressed)
+        results[strategy]['holdout_stressed'] = simulate(partitions['holdout'], stressed, funding_ledger, contract_spec)
     winner = max(STRATEGIES, key=lambda name: results[name]['development']['net_pnl'])
     return dict(version=VERSION, source=source, settings=asdict(settings), split_ts=rows[split]['ts'],
+                rows=len(rows), first_ts=rows[0]['ts'], last_ts=rows[-1]['ts'],
+                contract_spec=contract_spec, sizing_mode='frozen_contract_spec' if contract_spec else 'fractional_legacy',
                 data_sha256=hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest(),
                 selected_on_development=winner, strategies=results,
-                live_approved=False, limitations=['OHLC fills assumed', 'funding is a scenario input',
+                funding_mode='settlement_reconstruction' if funding_ledger else 'unverified_hourly_scenario',
+                funding_mark_price_model=funding_ledger['mark_price_model'] if funding_ledger else None,
+                funding_ledger_sha256=hashlib.sha256(json.dumps(funding_ledger, sort_keys=True).encode()).hexdigest() if funding_ledger else None,
+                live_approved=False, limitations=['OHLC fills assumed',
+                'funding coverage and settlement marks are declared by input; not account bills' if funding_ledger else 'funding is a scenario input',
                 'drawdown measured at closed trades', 'single holdout is not statistical proof'])
 
 
@@ -191,6 +218,46 @@ def minimum_order(instrument, ask):
         raise ValueError('Only base-denominated linear contracts supported for sizing')
     amount = Decimal(instrument['minSz']) * Decimal(instrument['ctVal']) * Decimal(str(ask))
     return float(amount)
+
+
+def write_comparison_report(result, folder):
+    folder = Path(folder)
+    names = dict(cash='空仓', momentum='动量', trend='趋势突破', reversion='均值回归')
+    lines = ['# QuantPulse 扩展历史研究', '',
+             f'数据来源：{result["source"]}，分钟线 {result["rows"]} 根。',
+             '仅按前70%开发段选择：' + names[result['selected_on_development']] + '。后台策略不会自动切换。', '',
+             '| 策略 | 开发段净盈亏 | 留出段净盈亏 | 三倍滑点净盈亏 | 留出交易数 | 留出资金费 | 留出平仓回撤 |',
+             '|---|---:|---:|---:|---:|---:|---:|']
+    table_rows = []
+    for strategy in STRATEGIES:
+        record = result['strategies'][strategy]
+        holdout = record['holdout']
+        cells = [names[strategy], f'{record["development"]["net_pnl"]:.6f}',
+                 f'{holdout["net_pnl"]:.6f}', f'{record["holdout_stressed"]["net_pnl"]:.6f}',
+                 str(holdout['trades']), f'{holdout["funding"]:.6f}',
+                 f'{holdout["max_realized_drawdown_pct"]:.4f}%']
+        lines.append('| ' + ' | '.join(cells) + ' |')
+        table_rows.append(cells)
+    settings = result['settings']
+    note = (f'每段独立以50虚拟USDT起算；单边手续费 {settings["fee"] * 10000:g} bps，'
+            f'单边滑点 {settings["slippage"] * 10000:g} bps，完整价差 {settings["spread"] * 10000:g} bps。')
+    mark_model = ('结算分钟标记价开盘价' if result.get('funding_mark_price_model') == 'confirmed_1m_mark_candle_open_at_nominal_settlement'
+                  else '输入文件提供的结算标记价')
+    funding_note = ('采用实际结算费率与' + mark_model + '重建资金费。'
+                    if result['funding_mode'] == 'settlement_reconstruction' else '资金费采用未核实的小时费率假设。')
+    limitations = '扩展历史可能包含先前查看过的数据，不自动视为新的独立验证。分钟线成交、结算时刻和价差仍含假设；结果不是实盘账单。'
+    lines.extend(['', note, funding_note, limitations, '', '数据摘要：' + result['data_sha256']])
+    sizing_note = '数量模型：' + ('按合约快照取整' if result['sizing_mode'] == 'frozen_contract_spec' else '按固定名义金额估算')
+    sizing_note += '；合约快照不证明历史规格始终相同。'
+    lines.insert(-2, sizing_note)
+    (folder / 'comparison.md').write_text('\n'.join(lines), encoding='utf-8')
+    headings = ['策略', '开发净盈亏', '留出净盈亏', '三倍滑点', '留出交易数', '留出资金费', '留出平仓回撤']
+    table = '<table><thead><tr>' + ''.join('<th>' + html.escape(h) + '</th>' for h in headings) + '</tr></thead><tbody>'
+    table += ''.join('<tr>' + ''.join('<td>' + html.escape(c) + '</td>' for c in row) + '</tr>' for row in table_rows) + '</tbody></table>'
+    title = '<h1>QuantPulse 扩展历史研究</h1><p>' + html.escape(lines[2]) + '</p><p>' + html.escape(lines[3]) + '</p>'
+    body = title + '<div style="overflow:auto">' + table + '</div>'
+    body += ''.join('<p>' + html.escape(note) + '</p>' for note in (note, funding_note, limitations, sizing_note))
+    (folder / 'comparison.html').write_text('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>QuantPulse研究</title><style>body{font:16px/1.6 sans-serif;max-width:1100px;margin:32px auto;padding:0 16px;color:#172a3a}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{padding:10px;border-bottom:1px solid #dbe4ea;text-align:right}th:first-child,td:first-child{text-align:left}th{background:#edf4f8}</style>' + body + '</html>', encoding='utf-8')
 
 
 def diagnose(settings):
@@ -235,6 +302,7 @@ def fresh_state(settings):
 
 def step(state, rows, ticker, now):
     settings = Settings(**state['settings'])
+    spec = state.get('contract_spec')
     bid, ask, ts = float(ticker['bidPx']), float(ticker['askPx']), int(ticker['ts'])
     if not all(math.isfinite(value) for value in (bid, ask)) or not 0 < bid <= ask or abs(now - ts) > 30000:
         raise ValueError('Stale or invalid quote')
@@ -252,12 +320,13 @@ def step(state, rows, ticker, now):
         elif now - position['entry_ts'] >= settings.hold_minutes * 60000:
             reason = 'timeout'
         if reason:
-            exit_price = bid * (1 - settings.slippage)
+            exit_price = accounting.execution_price(bid, settings.slippage, spec, False) if spec else bid * (1 - settings.slippage)
             net, fees, funding = net_pnl(position['entry'], exit_price, position['notional'], now - position['entry_ts'], settings)
             state['equity'] += net
             state['trades'].append(dict(**position, exit_ts=now, exit=exit_price, net=net, fees=fees, funding=funding, reason=reason))
             state['position'] = None
-        unrealized = 0 if not state['position'] else net_pnl(position['entry'], bid * (1 - settings.slippage), position['notional'], now - position['entry_ts'], settings)[0]
+        liquidation = accounting.execution_price(bid, settings.slippage, spec, False) if spec else bid * (1 - settings.slippage)
+        unrealized = 0 if not state['position'] else net_pnl(position['entry'], liquidation, position['notional'], now - position['entry_ts'], settings)[0]
         state['peak'] = max(state['peak'], state['equity'] + unrealized)
         if state['equity'] + unrealized <= state['peak'] * .90:
             state['halted'] = True
@@ -275,7 +344,12 @@ def step(state, rows, ticker, now):
         return 'wide_spread'
     if not buy_signal(rows, settings.strategy):
         return 'no_signal'
-    state['position'] = dict(entry_ts=now, entry=ask * (1 + settings.slippage), notional=min(25, state['equity'] / (1 + settings.fee)))
+    budget = min(25, state['equity'] / (1 + settings.fee))
+    entry = accounting.execution_price(ask, settings.slippage, spec, True) if spec else ask * (1 + settings.slippage)
+    size = accounting.size_order(spec, entry, budget) if spec else dict(notional=budget)
+    if size is None:
+        return 'below_minimum_order'
+    state['position'] = dict(entry_ts=now, entry=entry, **size)
     state['entries'][day] = state['entries'].get(day, 0) + 1
     return 'paper_entry'
 
@@ -289,7 +363,11 @@ def write_report(state, folder, now):
     unrealized = None
     if state['position'] and state['quote']:
         p = state['position']
-        unrealized = net_pnl(p['entry'], state['quote']['bid'] * (1 - state['settings']['slippage']), p['notional'], now - p['entry_ts'], Settings(**state['settings']))[0]
+        spec = state.get('contract_spec')
+        bid = state['quote']['bid']
+        slip = state['settings']['slippage']
+        liquidation = accounting.execution_price(bid, slip, spec, False) if spec else bid * (1 - slip)
+        unrealized = net_pnl(p['entry'], liquidation, p['notional'], now - p['entry_ts'], Settings(**state['settings']))[0]
     payload = dict(date_utc=day, mode='LOCAL_PAPER', strategy=state['settings']['strategy'],
                    generated_at=now, version=VERSION, live_approved=False,
                    realized_net=net, fees=fees, cumulative_realized_balance=state['equity'],
@@ -299,6 +377,8 @@ def write_report(state, folder, now):
                    halted=state['halted'], position=state['position'], trades=trades,
                    coverage=coverage(state, now), monitoring=state.get('monitor'),
                    process=state.get('process'), funding_mode='unverified_hourly_scenario')
+    payload['contract_spec'] = state.get('contract_spec')
+    payload['sizing_mode'] = 'frozen_contract_spec' if state.get('contract_spec') else 'fractional_legacy'
     baseline.save_json(folder / (day + '.json'), payload)
     text = '\n'.join([f'# QuantPulse 模拟日报 {day} UTC', '', '模式：本地模拟，策略：' + payload['strategy'],
                       f'今日平仓 {len(trades)} 笔，净盈亏 {net:.4f} USDT，费用 {fees:.4f} USDT。',
@@ -314,22 +394,24 @@ def write_report(state, folder, now):
     return payload
 
 
-def paper(settings, folder, poll, once, max_polls=None):
+def paper(settings, folder, poll, once, max_polls=None, contract_spec=None):
     settings.validate()
     if not math.isfinite(poll) or poll < 5:
         raise ValueError('Polling interval must be >=5 seconds')
     if max_polls is not None and max_polls < 1:
         raise ValueError('max_polls must be positive')
+    if contract_spec is not None:
+        contract_spec = accounting.contract_spec(contract_spec, settings.instrument)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     with single_instance(folder):
         stop = folder / 'stop.request'
         stop.unlink(missing_ok=True)
         baseline.save_json(folder / 'runner.json', dict(pid=os.getpid(), started_at=int(time.time() * 1000)))
-        _paper_loop(settings, folder, poll, once, max_polls, stop)
+        _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec)
 
 
-def _paper_loop(settings, folder, poll, once, max_polls, stop):
+def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec):
     completed = 0
     state = None
     with connect(folder / 'paper.sqlite') as db:
@@ -338,8 +420,12 @@ def _paper_loop(settings, folder, poll, once, max_polls, stop):
                 db.execute('BEGIN IMMEDIATE')
                 saved = db.execute('SELECT body FROM state WHERE id=1').fetchone()
                 state = json.loads(saved[0]) if saved else fresh_state(settings)
+                if not saved:
+                    state['contract_spec'] = contract_spec
                 if state['settings'] != asdict(settings):
                     raise ValueError('Settings changed: use a new output folder to track the new experiment')
+                if state.get('contract_spec') != contract_spec:
+                    raise ValueError('Contract sizing changed: use a new output folder')
                 now = int(time.time() * 1000)
                 state['process'] = dict(pid=os.getpid(), status='running')
                 usable = False
@@ -472,7 +558,7 @@ def fetch_history(settings, folder, requested):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['check', 'fetch', 'compare', 'paper', 'status', 'stop'])
+    parser.add_argument('command', choices=['check', 'fetch', 'funding', 'compare', 'paper', 'status', 'stop'])
     parser.add_argument('--instrument', default='NVDA-USDT-SWAP')
     parser.add_argument('--input')
     parser.add_argument('--source', choices=['synthetic', 'exchange'])
@@ -482,8 +568,17 @@ def main():
     parser.add_argument('--poll', type=int, default=10)
     parser.add_argument('--once', action='store_true')
     parser.add_argument('--max-polls', type=int, help='Stop after this many polls (including errors)')
+    parser.add_argument('--contract-spec', help='Frozen public instrument JSON for paper sizing')
+    parser.add_argument('--funding-ledger', help='Settled rates and settlement marks for backtest funding')
+    parser.add_argument('--with-mark-candles', action='store_true', help='Reconstruct funding with minute mark opens')
     parser.add_argument('--funding-per-hour', type=float, default=0)
     args = parser.parse_args()
+    if args.funding_ledger and args.command != 'compare':
+        parser.error('--funding-ledger is only supported for historical compare')
+    if args.contract_spec and args.command not in ('paper', 'compare'):
+        parser.error('--contract-spec is only supported for paper/compare')
+    if args.with_mark_candles and args.command != 'funding':
+        parser.error('--with-mark-candles requires funding command')
     settings = Settings(instrument=args.instrument, strategy=args.strategy, funding_per_hour=args.funding_per_hour)
     settings.validate()
     folder = Path(args.out)
@@ -498,20 +593,41 @@ def main():
     if args.command == 'check':
         result = diagnose(settings)
         baseline.save_json(folder / 'health.json', result)
+        if result.get('instrument_spec'):
+            baseline.save_json(folder / 'instrument.json', result['instrument_spec'])
         print(json.dumps(result, indent=2))
         return 0 if result['status'] == 'available' else 2
     if args.command == 'fetch':
         quality = fetch_history(settings, folder, args.rows)
         print(json.dumps(quality, indent=2))
         return 0 if quality['complete'] and not quality['gaps'] and not quality['error'] else 2
+    elif args.command == 'funding':
+        if not args.input:
+            parser.error('funding requires --input candles.csv to fix the requested time range')
+        from funding import archive_rates, build_ledger
+        rows = baseline.load_csv(args.input)
+        if not rows:
+            parser.error('funding requires non-empty candles')
+        result = archive_rates(public_api, settings.instrument, rows[0]['ts'], rows[-1]['ts'] + 60000, folder)
+        print(json.dumps({key: value for key, value in result.items() if key != 'rates'}, indent=2))
+        print('Archived settled rates:', len(result['rates']))
+        if result['complete'] and not result['error'] and args.with_mark_candles:
+            ledger = build_ledger(public_api, result, folder)
+            print('Reconstructed settlements:', len(ledger['events']), 'error:', ledger['error'])
+            return 0 if ledger['complete'] and not ledger['error'] else 2
+        return 0 if result['complete'] and not result['error'] else 2
     elif args.command == 'compare':
         if not args.input or not args.source:
             parser.error('compare requires --input and explicit --source')
-        result = compare(baseline.load_csv(args.input), args.source, settings)
+        ledger = json.loads(Path(args.funding_ledger).read_text(encoding='utf-8')) if args.funding_ledger else None
+        spec = json.loads(Path(args.contract_spec).read_text(encoding='utf-8')) if args.contract_spec else None
+        result = compare(baseline.load_csv(args.input), args.source, settings, ledger, spec)
         baseline.save_json(folder / 'comparison.json', result)
+        write_comparison_report(result, folder)
         print('Selected using development data:', result['selected_on_development'])
     else:
-        paper(settings, folder, args.poll, args.once, args.max_polls)
+        spec = json.loads(Path(args.contract_spec).read_text(encoding='utf-8')) if args.contract_spec else None
+        paper(settings, folder, args.poll, args.once, args.max_polls, spec)
     return 0
 
 

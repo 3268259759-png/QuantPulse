@@ -12,3 +12,13 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m unittest discover -s tests -v
+  freqtrade-adapter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: >-
+          docker run --rm --network none
+          --mount "type=bind,source=${{ github.workspace }},target=/quantpulse,readonly"
+          --entrypoint python
+          freqtradeorg/freqtrade@sha256:ee69075f99d261fb16f8c2ff5f39d1bdc38b3ef0f648ac135fa0d3505fbafc71
+          /quantpulse/adapters/freqtrade/verify.py

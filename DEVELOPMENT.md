@@ -1,5 +1,34 @@
 # QuantPulse development record
 
+## v0.3.1 settlement reconstruction and contract sizing — 2026-12-02
+
+Continued from local commit `a1d2a73`. Trusted HTTPS requests succeeded during this run, with intermittent network/certificate errors still observed; certificate verification and system network settings were not weakened.
+
+- Downloaded **10,000 confirmed real minute candles**, zero missing minutes, from 2026-11-25 11:33 to 2026-12-02 10:12 UTC. CSV SHA-256: `2219393cafe4656c8acce2feb253e63251517199a484214cce1cc606aa7c25e6`.
+- Archived **21 actual settled funding rates** from OKX `realizedRate`, then fetched the corresponding confirmed 1-minute mark-price candle opens. Missing or unknown rates/marks fail explicitly and can resume from checkpoints.
+- Historical funding now supports discrete settlement reconstruction rather than only a constant hourly assumption. Positive rates debit long positions and negative rates credit them. Boundary convention: entry strictly before settlement; exit at settlement included. Actual assessment may occur later than nominal timestamps, and minute mark opens approximate the settlement mark; this is not private-account bill reconciliation.
+- Both backtest and paper can enforce a frozen public instrument snapshot: contract-size conversion, quantity-step rounding down, minimum quantity, maximum market size, and adverse price-tick rounding. Unsupported inverse/multiplier contracts fail. Backtest sizing uses a present snapshot, not a verified history of changing instrument rules.
+- Public contract check succeeded. At that check `ctVal=1`, `minSz=0.01`, `lotSz=0.01`, `tickSz=0.01`; minimum notional was approximately 1.5301 USDT. A real-quote cash poll with this snapshot persisted successfully and closed cleanly.
+- **34 local tests passed**, including signed settlement charges, no double counting, coverage/source guards, mark-data resumption, unknown-rate handling and rounded backtest/paper fills. New GitHub CI has not run.
+- Added Chinese research Markdown/HTML output and a compact committed evidence summary at `evidence/research-v031-summary.json`.
+
+Measured comparison, with 50 fictional USDT per partition, 5 bps fee/side, 2 bps slippage/side, 4 bps full spread, current instrument sizing and reconstructed settlement costs:
+
+| Strategy | Development net USDT | Holdout net USDT | Triple-slippage holdout | Holdout trades |
+|---|---:|---:|---:|---:|
+| cash | 0.000000 | 0.000000 | 0.000000 | 0 |
+| momentum | -2.378740 | -0.955529 | -1.365269 | 30 |
+| trend | -2.612166 | -0.625224 | -1.072247 | 26 |
+| reversion | -2.238494 | -0.362180 | -1.170069 | 26 |
+
+Cash still wins the development segment; no automatic strategy switch. This expanded history can overlap previously inspected data and does not establish a new independent holdout or profitability. Forward paper remains a separate observation experiment, with earlier connection failures retained in the coverage denominator. A full day of valid observations has not yet been verified. Forward funding still uses the explicit hourly scenario; the new settlement ledger currently applies to historical research.
+
+Optional Freqtrade adapter: the pinned official image actually ran Freqtrade 2026.11 / CCXT 4.5.94. Offline strategy loading and schema validation passed; 100 changing test candles produced no entries, and live-mode startup was rejected. A public-market probe through Freqtrade validated `NVDA/USDT:USDT` as an active linear USDT swap, with contract size 1 and amount/price precision 0.01. This targeted probe intentionally excludes leverage-tier loading and the trading loop; see `evidence/freqtrade-v031-verification.json`.
+
+Separate full-engine acceptance succeeded: after leverage-tier initialization and wallet sync, the cash adapter entered `RUNNING` at 10:32:39 UTC and emitted successive running heartbeats at 10:32:49 and 10:33:51 UTC. The local dry-run SQLite database contained zero trades and zero orders. The virtual wallet is configured at 50 USDT, with no API keys or public service ports. `evidence/freqtrade-v031-runtime.json` records this short runtime acceptance. The Docker cash observer and standard-library cash observer remain separate, active local experiments. The standard observer had 615 usable observations and approximately 6,930 seconds of estimated observation coverage at the recorded check, while retaining earlier errors; this is not full-day uptime.
+
+GitHub publication remains blocked by write access; Windows Computer Use ended because it could not reliably identify the browser URL. No more UI input was attempted.
+
 ## v0.3.0 local observation development — 2026-12-02
 
 Continued from main `3bf055b66375cb2ad0294322a0b93625be2a4374` on Windows / Python 3.11.9.

@@ -1,4 +1,68 @@
-# QuantPulse v0.3.0 — local research and paper observation
+# QuantPulse v0.3.1 — local research and paper observation
+
+## v0.3.1 合约精度与结算资金费
+
+```sh
+python lab.py check --out reports/contract
+python lab.py fetch --rows 10000 --out data/real-10000-v03
+python lab.py funding --input data/real-10000-v03/candles.csv --with-mark-candles --out data/real-10000-v03-funding
+python lab.py compare --input data/real-10000-v03/candles.csv --source exchange --funding-ledger data/real-10000-v03-funding/funding-ledger.json --contract-spec reports/contract/instrument.json --out reports/research-v031-contract-settled
+python lab.py paper --strategy cash --contract-spec reports/contract/instrument.json --out reports/cash-contract-v031 --once
+```
+
+`check` 同时保存原始合约规格 `instrument.json`。选择合约规格后，
+回测和前向模拟均按数量步长向下取整，并执行最小数量、最大市价数量和价格精度约束。
+仅支持基础资产计价、乘数为1的线性USDT合约；不支持的合约拒绝运行。
+同一前向实验的规格不能变更，重启需提供同一份规格。
+不传 `--contract-spec` 会沿用旧版的可分割数量估算，报告明确标识数量模型。
+冻结的当前规格不能证明历史规格一直相同。
+
+资金费下载保留交易所的 `realizedRate`（实际结算费率），不以预测费率替代。
+`--with-mark-candles` 取得结算分钟的已确认标记价K线开盘价，生成完整后才能用于回测的
+`funding-ledger.json`。任一费率或标记价缺失均保留错误，不默认为零；中断后可续传。
+计费为基础资产数量×输入标记价×实际费率，正费率记支出、负费率记收入。
+研究中约定 `entry_ts < settlement_ts <= exit_ts`；真实评估时刻可能跨过名义时刻，
+分钟开盘价也不等于实际结算瞬间标记价，因此这是资金费重建，不是账户账单对账。
+详见 [OKX资金费规则](https://www.okx.com/help/perps-funding-fee-mechanism) 和
+[历史费率接口](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-funding-rate-history)。
+回测逐笔重建与 `--funding-per-hour` 小时费率假设互斥；前向模拟仍使用小时假设，尚未接入逐笔真实结算。
+
+本机已成功取得真实行情，但仍有间歇连接错误。已下载10,000根连续真实分钟线并重建21次名义结算。
+三套活动策略在留出段扣费后仍亏损，开发段选择空仓。
+正式记录见 `evidence/research-v031-summary.json`；本机中文报告为
+`reports/research-v031-contract-settled/comparison.html`。
+这是扩展历史研究，可能包含此前查看过的数据，不能自动当作新的独立样本外验证。
+
+### 可选 Freqtrade 空仓观察适配器
+
+本机已用官方 Freqtrade 2026.11 镜像实测加载 `QuantPulseCash`，配置校验通过，
+100根测试行情均不开仓，真实交易模式被拒绝。镜像按摘要固定在
+`docker-compose.freqtrade.yml`，标准库程序不依赖这个镜像。
+本机完整引擎也已实际进入 `RUNNING` 并连续输出心跳；模拟数据库为0笔交易、0笔订单。
+这只是空仓模拟启动验收，尚未证明全天稳定性；证据见 `evidence/freqtrade-v031-runtime.json`。
+
+```sh
+docker compose -f docker-compose.freqtrade.yml pull
+python freqtrade_check.py
+python freqtrade_check.py --market
+```
+
+第一条为无网络容器内的真实依赖验证；第二条额外检查公开市场能否识别
+`NVDA/USDT:USDT`，结果和日志保存在 `reports/freqtrade-check/`。
+该市场检查不加载全交易所杠杆档位，也不证明完整交易循环已经启动。
+完整引擎首次启动仍需加载杠杆档位和行情，可能耗时数分钟。
+只有市场检查通过后，再按需执行：
+
+```sh
+docker compose -f docker-compose.freqtrade.yml up -d
+docker compose -f docker-compose.freqtrade.yml logs --tail 30
+docker compose -f docker-compose.freqtrade.yml stop
+```
+
+此适配器只观察空仓，不是三套活动策略的盈利验证，也不替代原有本地日报。
+不需要交易密钥，不启用RPC/Telegram，不发布端口。运行状态和交易记录与标准库模拟器分开保存。
+官方参考：[Docker运行方式](https://www.freqtrade.io/en/stable/docker_quickstart/)、
+[OKX交易所说明](https://www.freqtrade.io/en/stable/exchanges/#okx)。
 
 ## v0.3 本机持续观察版
 
@@ -34,9 +98,9 @@ python lab.py status --out reports/bounded-check
 持仓按观测到的净清算权益更新回撤峰值；历史回测仍是平仓回撤。
 
 行情使用 [OKX 官方 REST 域名](https://www.okx.com/docs-v5/en/#overview-production-trading-services)
-`https://openapi.okx.com`，保持 HTTPS 证书校验。2026-12-02 本机请求遇到
-`CERTIFICATE_VERIFY_FAILED: self-signed certificate`，因此本轮 10,000 根下载尚未成功，
-3 次真实联网观察均记为错误，不能据此声称已完成有效的全天模拟。
+`https://openapi.okx.com`，保持 HTTPS 证书校验。v0.3初次验收时本机请求遇到
+`CERTIFICATE_VERIFY_FAILED: self-signed certificate`，当时10,000根下载未成功，
+3次联网观察均记为错误。后续恢复情况见上方v0.3.1记录；仍未验证整天有效采样。
 
 ## v0.1 baseline and earlier methodology
 

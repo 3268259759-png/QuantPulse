@@ -1,0 +1,174 @@
+{
+  "version": "0.3.1",
+  "source": "exchange",
+  "settings": {
+    "instrument": "NVDA-USDT-SWAP",
+    "strategy": "cash",
+    "fee": 0.0005,
+    "slippage": 0.0002,
+    "spread": 0.0004,
+    "stop": 0.01,
+    "target": 0.02,
+    "hold_minutes": 60,
+    "funding_per_hour": 0
+  },
+  "split_ts": 1796026380000,
+  "rows": 10000,
+  "first_ts": 1795606380000,
+  "last_ts": 1796206320000,
+  "contract_spec": {
+    "instId": "NVDA-USDT-SWAP",
+    "instType": "SWAP",
+    "ctType": "linear",
+    "settleCcy": "USDT",
+    "ctValCcy": "NVDA",
+    "ctVal": "1",
+    "minSz": "0.01",
+    "lotSz": "0.01",
+    "tickSz": "0.01",
+    "maxMktSz": "1400"
+  },
+  "sizing_mode": "frozen_contract_spec",
+  "data_sha256": "4209b0baf3a08554419a22e3412ceedee97e9593ac724309959a86cab39ae4c1",
+  "selected_on_development": "cash",
+  "funding_mode": "settlement_reconstruction",
+  "funding_mark_price_model": "confirmed_1m_mark_candle_open_at_nominal_settlement",
+  "funding_ledger_sha256": "d6c53fbf867cf529966e7caf5534454a55300b522ce03796697ff733919c4619",
+  "live_approved": false,
+  "limitations": [
+    "OHLC fills assumed",
+    "funding coverage and settlement marks are declared by input; not account bills",
+    "drawdown measured at closed trades",
+    "single holdout is not statistical proof"
+  ],
+  "strategies": {
+    "cash": {
+      "development": {
+        "trades": 0,
+        "net_pnl": 0.0,
+        "ending_equity": 50.0,
+        "fees": 0,
+        "win_rate": null,
+        "max_realized_drawdown_pct": 0,
+        "funding": 0,
+        "largest_win_share": null
+      },
+      "holdout": {
+        "trades": 0,
+        "net_pnl": 0.0,
+        "ending_equity": 50.0,
+        "fees": 0,
+        "win_rate": null,
+        "max_realized_drawdown_pct": 0,
+        "funding": 0,
+        "largest_win_share": null
+      },
+      "holdout_stressed": {
+        "trades": 0,
+        "net_pnl": 0.0,
+        "ending_equity": 50.0,
+        "fees": 0,
+        "win_rate": null,
+        "max_realized_drawdown_pct": 0,
+        "funding": 0,
+        "largest_win_share": null
+      }
+    },
+    "momentum": {
+      "development": {
+        "trades": 57,
+        "net_pnl": -2.37874,
+        "ending_equity": 47.62126,
+        "fees": 1.375038,
+        "win_rate": 0.4035,
+        "max_realized_drawdown_pct": 4.7575,
+        "funding": 0.005602586125016931,
+        "largest_win_share": 0.21655958582015505
+      },
+      "holdout": {
+        "trades": 30,
+        "net_pnl": -0.955529,
+        "ending_equity": 49.044471,
+        "fees": 0.726353,
+        "win_rate": 0.3333,
+        "max_realized_drawdown_pct": 1.978,
+        "funding": 0.0014754077390684035,
+        "largest_win_share": 0.2577314401833019
+      },
+      "holdout_stressed": {
+        "trades": 29,
+        "net_pnl": -1.365269,
+        "ending_equity": 48.634731,
+        "fees": 0.701894,
+        "win_rate": 0.3448,
+        "max_realized_drawdown_pct": 2.7305,
+        "funding": 0.0014754077390684035,
+        "largest_win_share": 0.2817098612954786
+      }
+    },
+    "trend": {
+      "development": {
+        "trades": 49,
+        "net_pnl": -2.612166,
+        "ending_equity": 47.387834,
+        "fees": 1.181001,
+        "win_rate": 0.3469,
+        "max_realized_drawdown_pct": 5.3103,
+        "funding": 0.004565622247466921,
+        "largest_win_share": 0.1558744015710401
+      },
+      "holdout": {
+        "trades": 26,
+        "net_pnl": -0.625224,
+        "ending_equity": 49.374776,
+        "fees": 0.630148,
+        "win_rate": 0.4615,
+        "max_realized_drawdown_pct": 1.4803,
+        "funding": 0.0014754077390684035,
+        "largest_win_share": 0.3151967939219637
+      },
+      "holdout_stressed": {
+        "trades": 26,
+        "net_pnl": -1.072247,
+        "ending_equity": 48.927753,
+        "fees": 0.630172,
+        "win_rate": 0.4231,
+        "max_realized_drawdown_pct": 2.1445,
+        "funding": 0.0014754077390684035,
+        "largest_win_share": 0.36060378576903396
+      }
+    },
+    "reversion": {
+      "development": {
+        "trades": 51,
+        "net_pnl": -2.238494,
+        "ending_equity": 47.761506,
+        "fees": 1.230512,
+        "win_rate": 0.3725,
+        "max_realized_drawdown_pct": 4.937,
+        "funding": 0.011281616414539796,
+        "largest_win_share": 0.12387187741726523
+      },
+      "holdout": {
+        "trades": 26,
+        "net_pnl": -0.36218,
+        "ending_equity": 49.63782,
+        "fees": 0.629605,
+        "win_rate": 0.3846,
+        "max_realized_drawdown_pct": 1.7509,
+        "funding": 0.0014754077390684035,
+        "largest_win_share": 0.2886855084306073
+      },
+      "holdout_stressed": {
+        "trades": 28,
+        "net_pnl": -1.170069,
+        "ending_equity": 48.829931,
+        "fees": 0.678494,
+        "win_rate": 0.3571,
+        "max_realized_drawdown_pct": 2.7486,
+        "funding": 0.0014754077390684035,
+        "largest_win_share": 0.291034031881531
+      }
+    }
+  }
+}
