@@ -5,6 +5,15 @@
 - Fixed the evaluation period to the next 4,320 minutes after the archived v0.3.1 sample. All four candidates use the reference settings and contract specification, with baseline and triple-slippage runs and the existing settled-funding reconstruction.
 - The runner reads confirmed candles from a matching local paper archive in a read-only transaction. It fills only missing minutes from verified public history and checkpoints completed pages. A partial candle or funding dataset produces an incomplete report. The paper account runs independently.
 - The first local run recovered 1,602 distinct minutes from the observer. The public history request failed TLS verification with 2,718 minutes outstanding. No follow-up P&L was available at that checkpoint.
+- When fresh verified quotes returned, the runner filled all 2,718 remaining minutes and reconstructed nine funding settlements. A second, offline evaluation reproduced every strategy metric from the archived inputs. See [the completed result](evidence/followup-v034-result.json).
+
+| Candidate | Base net (virtual USDT) | Triple-slippage net (virtual USDT) | Base trades |
+|---|---:|---:|---:|
+| Cash | 0.000000 | 0.000000 | 0 |
+| Momentum | -2.143726 | -2.839852 | 39 |
+| Trend breakout | -2.840117 | -3.418056 | 34 |
+| Mean reversion | -2.620737 | -2.935362 | 31 |
+
 - Local validation passed 61 tests, including disjoint gap recovery, repeat runs, mismatched sources and overlapping windows, unconfirmed bars and incomplete funding.
 
 ## v0.3.3 bounded public-request recovery — 2026-12-02

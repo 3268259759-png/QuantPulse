@@ -1,0 +1,111 @@
+{
+  "version": "0.3.4",
+  "status": "complete",
+  "source": "exchange",
+  "instrument": "NVDA-USDT-SWAP",
+  "first_ts": 1796206380000,
+  "end_before": 1796465580000,
+  "requested": 4320,
+  "reference_sha256": "6b0871df5ad9d40246ca690112cd87f8682de40eb41619b21ad301d9740a92c0",
+  "live_approved": false,
+  "confirmed_minutes": 4320,
+  "from_observer": 1602,
+  "missing_minutes": 0,
+  "csv_sha256": "1153711c0dc30e7ef0765a2808a03529236ac71f038b3d9d74673e9dc9d00b3c",
+  "rows": 4320,
+  "last_ts": 1796465520000,
+  "funding_events": 9,
+  "selected_in_reference": "cash",
+  "strategies": {
+    "cash": {
+      "base": {
+        "trades": 0,
+        "net_pnl": 0.0,
+        "ending_equity": 50.0,
+        "fees": 0,
+        "win_rate": null,
+        "max_realized_drawdown_pct": 0,
+        "funding": 0,
+        "largest_win_share": null
+      },
+      "stressed": {
+        "trades": 0,
+        "net_pnl": 0.0,
+        "ending_equity": 50.0,
+        "fees": 0,
+        "win_rate": null,
+        "max_realized_drawdown_pct": 0,
+        "funding": 0,
+        "largest_win_share": null
+      }
+    },
+    "momentum": {
+      "base": {
+        "trades": 39,
+        "net_pnl": -2.143726,
+        "ending_equity": 47.856274,
+        "fees": 0.947403,
+        "win_rate": 0.3846,
+        "max_realized_drawdown_pct": 4.6407,
+        "funding": 0.0036238203767110784,
+        "largest_win_share": 0.13180358391808836
+      },
+      "stressed": {
+        "trades": 39,
+        "net_pnl": -2.839852,
+        "ending_equity": 47.160148,
+        "fees": 0.947428,
+        "win_rate": 0.2821,
+        "max_realized_drawdown_pct": 5.9181,
+        "funding": 0.0036238203767110784,
+        "largest_win_share": 0.149179420720067
+      }
+    },
+    "trend": {
+      "base": {
+        "trades": 34,
+        "net_pnl": -2.840117,
+        "ending_equity": 47.159883,
+        "fees": 0.826654,
+        "win_rate": 0.2941,
+        "max_realized_drawdown_pct": 5.9487,
+        "funding": 0.003963020425023613,
+        "largest_win_share": 0.22767801620924158
+      },
+      "stressed": {
+        "trades": 34,
+        "net_pnl": -3.418056,
+        "ending_equity": 46.581944,
+        "fees": 0.826693,
+        "win_rate": 0.2647,
+        "max_realized_drawdown_pct": 6.9927,
+        "funding": 0.003963020425023613,
+        "largest_win_share": 0.2717832417247053
+      }
+    },
+    "reversion": {
+      "base": {
+        "trades": 31,
+        "net_pnl": -2.620737,
+        "ending_equity": 47.379263,
+        "fees": 0.751374,
+        "win_rate": 0.3226,
+        "max_realized_drawdown_pct": 5.9972,
+        "funding": 0.003963020425023613,
+        "largest_win_share": 0.20711446211060977
+      },
+      "stressed": {
+        "trades": 30,
+        "net_pnl": -2.935362,
+        "ending_equity": 47.064638,
+        "fees": 0.726399,
+        "win_rate": 0.3,
+        "max_realized_drawdown_pct": 6.3369,
+        "funding": 0.003963020425023613,
+        "largest_win_share": 0.22514193273946084
+      }
+    }
+  },
+  "funding_sha256": "c70af1d219ea1d86f13c5e493ed277a74ab51a4612b6ff740f9ae2cdeca77a02",
+  "checked_at_utc": "2026-12-06T06:48:16+00:00"
+}
