@@ -1,4 +1,10 @@
-# QuantPulse v0.3.3 — local research and paper observation
+# QuantPulse v0.3.4 — local research and paper observation
+
+## v0.3.4 三天样本外回放
+
+`python followup.py` 检验上次 10,000 根分钟线之后紧接的三天（UTC 2026-12-02 10:13 至 12-05 10:12，含首尾）。窗口由已提交的 `evidence/research-v031-summary.json` 固定。四套方案沿用原策略、参数和合约规格，分别从 50 虚拟 USDT 开始回放，同时计算三倍滑点场景。
+
+程序只读本机空仓模拟库中的已确认分钟线，并向交易所补采窗口内缺少的分钟。中断后重复同一命令即可续采。收齐 4,320 根连续分钟线、已结算费率和对应分钟的标记价后生成盈亏。部分数据、缺口数量和最近失败原因可在 `reports/followup-v034/followup.md` 查看，机器可读结果在同目录的 `followup.json`。历史补采只供研究，全天运行验收仍使用模拟进程实际记录的有效采样。
 
 ## v0.3.3 有限安全重试
 

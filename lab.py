@@ -18,7 +18,7 @@ import accounting
 from public_client import ORIGIN, PublicClient, counter_delta
 from runtime import coverage, data_health, error_category, observe, single_instance
 
-VERSION = '0.3.3'
+VERSION = '0.3.4'
 API_BASE = ORIGIN
 PUBLIC_CLIENT = PublicClient(user_agent='QuantPulse/' + VERSION)
 STRATEGIES = ('cash', 'momentum', 'trend', 'reversion')
@@ -535,22 +535,55 @@ def paper_status(folder):
                 live_approved=False)
 
 
-def fetch_history(settings, folder, requested):
+def fetch_history(settings, folder, requested, *, end_before=None, observed_rows=()):
     """Resume one frozen, paginated dataset without mixing instruments."""
     if not 1 <= requested <= 100000:
         raise ValueError('rows must be 1..100000')
+    if observed_rows and end_before is None:
+        raise ValueError('Observed candles require a fixed window')
+    if end_before is not None:
+        if type(end_before) is not int or end_before % 60000 or not requested * 60000 <= end_before <= time.time() * 1000:
+            raise ValueError('Fixed window must contain only completed minutes')
+        first_ts = end_before - requested * 60000
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     error = None
     with single_instance(folder), connect(folder / 'history.sqlite') as db:
         saved = db.execute('SELECT body FROM state WHERE id=1').fetchone()
         metadata = json.loads(saved[0]) if saved else dict(instrument=settings.instrument,
-            api_base=API_BASE, source='exchange', started_at=int(time.time() * 1000), after=None)
+            api_base=API_BASE, source='exchange', started_at=int(time.time() * 1000), after=end_before)
         if metadata['instrument'] != settings.instrument or metadata['api_base'] != API_BASE:
             raise ValueError('Dataset source changed: use a new output folder')
+        if saved and (metadata.get('end_before') != end_before or
+                      (end_before is not None and metadata.get('fixed_rows') != requested)):
+            raise ValueError('Dataset window changed: use a new output folder')
+        if end_before is not None:
+            metadata.update(end_before=end_before, fixed_rows=requested)
+            validate_bars(observed_rows, continuous=False)
+            for row in observed_rows:
+                if not first_ts <= row['ts'] < end_before:
+                    raise ValueError('Observed candle outside the fixed window')
+                stored = db.execute('SELECT body FROM bars WHERE ts=?', (row['ts'],)).fetchone()
+                if stored and json.loads(stored[0]) != row:
+                    raise ValueError('Conflicting observed candle')
+                if not stored:
+                    db.execute('INSERT INTO bars VALUES (?,?)', (row['ts'], json.dumps(row)))
+                    metadata['from_observer'] = metadata.get('from_observer', 0) + 1
+            db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(metadata),))
+            db.commit()
+            present = {ts for ts, in db.execute('SELECT ts FROM bars')}
+            missing = [ts for ts in range(first_ts, end_before, 60000) if ts not in present]
         try:
             while db.execute('SELECT COUNT(*) FROM bars').fetchone()[0] < requested:
                 params = dict(instId=settings.instrument, bar='1m', limit=100)
+                if end_before is not None:
+                    # Work backwards within the last contiguous hole, preserving cached minutes.
+                    tail = missing[-1]
+                    count = 1
+                    while count < min(100, len(missing)) and missing[-1-count] == tail - count * 60000:
+                        count += 1
+                    metadata['after'] = tail + 60000
+                    params['limit'] = count
                 if metadata['after'] is not None:
                     params['after'] = metadata['after']
                 page = public_api('market', 'history-candles', **params)
@@ -561,6 +594,12 @@ def fetch_history(settings, folder, requested):
                     raise ValueError('History pagination did not advance')
                 batch = baseline.candles(page)
                 validate_bars(batch, continuous=False)
+                if end_before is not None:
+                    cursor = metadata['after']
+                    batch = [row for row in batch if cursor - count * 60000 <= row['ts'] < cursor]
+                    if not batch or [row['ts'] for row in batch] != missing[-len(batch):] or batch[-1]['ts'] != tail:
+                        raise ValueError('Missing confirmed minute in fixed history window')
+                    del missing[-len(batch):]
                 for row in batch:
                     db.execute('INSERT OR REPLACE INTO bars VALUES (?,?)', (row['ts'], json.dumps(row)))
                 metadata['after'] = oldest

@@ -1,5 +1,12 @@
 # QuantPulse development record
 
+## v0.3.4 fixed-window follow-up research — 2026-12-06
+
+- Fixed the evaluation period to the next 4,320 minutes after the archived v0.3.1 sample. All four candidates use the reference settings and contract specification, with baseline and triple-slippage runs and the existing settled-funding reconstruction.
+- The runner reads confirmed candles from a matching local paper archive in a read-only transaction. It fills only missing minutes from verified public history and checkpoints completed pages. A partial candle or funding dataset produces an incomplete report. The paper account runs independently.
+- The first local run recovered 1,602 distinct minutes from the observer. The public history request failed TLS verification with 2,718 minutes outstanding. No follow-up P&L was available at that checkpoint.
+- Local validation passed 61 tests, including disjoint gap recovery, repeat runs, mismatched sources and overlapping windows, unconfirmed bars and incomplete funding.
+
 ## v0.3.3 bounded public-request recovery — 2026-12-02
 
 - Added a standard-library public GET client fixed to the official API origin, with default verified HTTPS and no HTTP redirects. No mirror failover, custom CA, verification bypass or global network setting changes.
