@@ -1,0 +1,18 @@
+{
+  "version": "0.3.4",
+  "status": "incomplete",
+  "source": "exchange",
+  "instrument": "NVDA-USDT-SWAP",
+  "first_ts": 1796206380000,
+  "end_before": 1796465580000,
+  "requested": 4320,
+  "reference_sha256": "6b0871df5ad9d40246ca690112cd87f8682de40eb41619b21ad301d9740a92c0",
+  "live_approved": false,
+  "confirmed_minutes": 1602,
+  "from_observer": 1602,
+  "missing_minutes": 2718,
+  "csv_sha256": "ee3333ae890e7ed328fd2b42337ffab084cd8c7250dcef4789ebab14225cf3a2",
+  "stage": "candles",
+  "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1006)>",
+  "checked_at_utc": "2026-12-06T06:43:40+00:00"
+}

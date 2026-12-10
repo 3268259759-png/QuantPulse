@@ -1,0 +1,21 @@
+{
+  "observed_at": "2026-12-02T18:34:25.441994+08:00",
+  "freqtrade_version": "2026.11",
+  "image": "freqtradeorg/freqtrade@sha256:ee69075f99d261fb16f8c2ff5f39d1bdc38b3ef0f648ac135fa0d3505fbafc71",
+  "mode": "dry_run",
+  "strategy": "QuantPulseCash",
+  "configured_virtual_wallet_usdt": 50,
+  "pair": "NVDA/USDT:USDT",
+  "state": "RUNNING",
+  "latest_heartbeat": "2026-12-02 10:33:51,000 - freqtrade.worker - INFO - Bot heartbeat. PID=1, version='2026.11', state='RUNNING'",
+  "database_counts": {
+    "trades": 0,
+    "orders": 0
+  },
+  "live_approved": false,
+  "limitations": [
+    "cash adapter only",
+    "short startup observation; not full-day uptime",
+    "no real orders or actual-account bill reconciliation"
+  ]
+}

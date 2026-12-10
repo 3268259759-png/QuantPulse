@@ -1,0 +1,99 @@
+{
+  "paper_days": [
+    {
+      "day_utc": "2026-12-07",
+      "status": "complete",
+      "live_approved": false,
+      "instrument": "NVDA-USDT-SWAP",
+      "strategy": "cash",
+      "recorded_polls": 925,
+      "events": [
+        {
+          "ts": 1796601600000,
+          "realized_rate": "0",
+          "mark_price": "140.08",
+          "entry_ts": null,
+          "base_quantity": "0",
+          "cost_usdt": "0"
+        },
+        {
+          "ts": 1796630400000,
+          "realized_rate": "0.0001378141616756",
+          "mark_price": "136.79",
+          "entry_ts": null,
+          "base_quantity": "0",
+          "cost_usdt": "0"
+        },
+        {
+          "ts": 1796659200000,
+          "realized_rate": "0.0001533367107925",
+          "mark_price": "132.31",
+          "entry_ts": null,
+          "base_quantity": "0",
+          "cost_usdt": "0"
+        }
+      ],
+      "reconstructed_cost_usdt": "0",
+      "hourly_cost_usdt": "0",
+      "difference_usdt": "0",
+      "positions_in_window": 0,
+      "mark_price_model": "confirmed_1m_mark_candle_open_at_nominal_settlement"
+    },
+    {
+      "day_utc": "2026-12-09",
+      "status": "complete",
+      "live_approved": false,
+      "instrument": "NVDA-USDT-SWAP",
+      "strategy": "cash",
+      "recorded_polls": 0,
+      "events": [
+        {
+          "ts": 1796774400000,
+          "realized_rate": "0.0003825533401102",
+          "mark_price": "129.94",
+          "entry_ts": null,
+          "base_quantity": "0",
+          "cost_usdt": "0"
+        },
+        {
+          "ts": 1796803200000,
+          "realized_rate": "0.0001961748365421",
+          "mark_price": "129.21",
+          "entry_ts": null,
+          "base_quantity": "0",
+          "cost_usdt": "0"
+        },
+        {
+          "ts": 1796832000000,
+          "realized_rate": "0.0001791633640759",
+          "mark_price": "133.03",
+          "entry_ts": null,
+          "base_quantity": "0",
+          "cost_usdt": "0"
+        }
+      ],
+      "reconstructed_cost_usdt": "0",
+      "hourly_cost_usdt": "0",
+      "difference_usdt": "0",
+      "positions_in_window": 0,
+      "mark_price_model": "confirmed_1m_mark_candle_open_at_nominal_settlement"
+    }
+  ],
+  "backtest_cross_checks": [
+    {
+      "source": "archived_v031_trend_development_simulation",
+      "day_utc": "2026-11-26",
+      "archived_cost_usdt": "-0.0005567040210279706",
+      "reconstructed_cost_usdt": "-0.00055670402102797056",
+      "trades_checked": 10
+    },
+    {
+      "source": "archived_v031_trend_development_simulation",
+      "day_utc": "2026-11-29",
+      "archived_cost_usdt": "0.005122326268494892",
+      "reconstructed_cost_usdt": "0.0051223262684948928",
+      "trades_checked": 10
+    }
+  ],
+  "live_approved": false
+}

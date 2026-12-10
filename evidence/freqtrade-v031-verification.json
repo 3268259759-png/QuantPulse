@@ -1,0 +1,53 @@
+{
+  "image": "freqtradeorg/freqtrade@sha256:ee69075f99d261fb16f8c2ff5f39d1bdc38b3ef0f648ac135fa0d3505fbafc71",
+  "live_approved": false,
+  "market_status": "available",
+  "offline": {
+    "freqtrade_version": "2026.11",
+    "strategy": "QuantPulseCash",
+    "schema_valid": true,
+    "candles_checked": 100,
+    "entries": 0,
+    "live_mode_rejected": true,
+    "target_contract_compatibility": "requires_separate_public_market_probe"
+  },
+  "market_details": {
+    "freqtrade_version": "2026.11",
+    "pair": "NVDA/USDT:USDT",
+    "leverage_tiers_checked": false,
+    "trading_loop_verified": false,
+    "live_approved": false,
+    "market_status": "available",
+    "market": {
+      "id": "NVDA-USDT-SWAP",
+      "symbol": "NVDA/USDT:USDT",
+      "active": true,
+      "swap": true,
+      "linear": true,
+      "settle": "USDT",
+      "contractSize": 1.0,
+      "precision": {
+        "amount": 0.01,
+        "price": 0.01
+      },
+      "limits": {
+        "leverage": {
+          "min": 1.0,
+          "max": 50.0
+        },
+        "amount": {
+          "min": 0.01,
+          "max": 100000000.0
+        },
+        "price": {
+          "min": null,
+          "max": null
+        },
+        "cost": {
+          "min": null,
+          "max": null
+        }
+      }
+    }
+  }
+}

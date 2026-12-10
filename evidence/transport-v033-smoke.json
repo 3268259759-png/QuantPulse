@@ -1,0 +1,52 @@
+{
+  "scope": "short live connectivity and production metrics persistence; not long-term improvement proof",
+  "smoke_fresh_quotes": 8,
+  "smoke_requests": 8,
+  "smoke_stats": {
+    "process_started_at": 1796213177098,
+    "origin": "https://openapi.okx.com",
+    "requests": 8,
+    "attempts": 8,
+    "recovered_requests": 0,
+    "failed_requests": 0,
+    "failures_by_category": {},
+    "last_request": {
+      "endpoint": "market/ticker",
+      "attempts": 1,
+      "success": true,
+      "attempt_failures": [],
+      "elapsed_seconds": 0.875
+    },
+    "cooldown_seconds": 0
+  },
+  "production_snapshot": {
+    "version": "0.3.3",
+    "balance": 50.0,
+    "poll_errors_total": 904,
+    "transport_process": {
+      "process_started_at": 1796213272275,
+      "origin": "https://openapi.okx.com",
+      "requests": 14,
+      "attempts": 14,
+      "recovered_requests": 0,
+      "failed_requests": 0,
+      "failures_by_category": {},
+      "last_request": {
+        "endpoint": "market/ticker",
+        "attempts": 1,
+        "success": true,
+        "attempt_failures": [],
+        "elapsed_seconds": 0.781
+      },
+      "cooldown_seconds": 0
+    },
+    "transport_window": {
+      "requests": 14,
+      "attempts": 14,
+      "recovered_requests": 0,
+      "failed_requests": 0
+    },
+    "transport_recorded_polls": 7,
+    "engineering_passed": false
+  }
+}

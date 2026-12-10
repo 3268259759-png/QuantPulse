@@ -1,0 +1,33 @@
+{
+  "before": {
+    "at": 1796909056914,
+    "attempts": 0,
+    "observed_seconds": 0.0,
+    "without_adjacent_polls_seconds": 86400.0,
+    "runner_active": false,
+    "trades": 0,
+    "realized_balance": 50.0,
+    "heartbeat_age_seconds": 162720.931
+  },
+  "after": {
+    "at": 1796909172305,
+    "attempts": 10,
+    "usable_samples": 5,
+    "observed_seconds": 35.415,
+    "sampled_but_unusable_seconds": 59.477,
+    "without_adjacent_polls_seconds": 86305.108,
+    "observation_coverage_pct": 0.041,
+    "runner_active": true,
+    "trades": 0,
+    "realized_balance": 50.0,
+    "error_categories": {
+      "tls_verification": 5
+    },
+    "passed": false
+  },
+  "installed_shortcut_invoked": true,
+  "duplicate_invocation_retained_pid": true,
+  "manual_stop_survived_shortcut": true,
+  "windows_relogin_tested": false,
+  "live_approved": false
+}

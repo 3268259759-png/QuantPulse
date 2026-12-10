@@ -1,0 +1,45 @@
+{
+  "generated_at": 1796212222714,
+  "acceptance_scope": "standard_simulator_engineering_observation_only",
+  "local_simulator": {
+    "window_hours": 24,
+    "session_elapsed_seconds": 19731.752,
+    "observed_seconds": 10028.775,
+    "observation_coverage_pct": 50.8256,
+    "attempts": 1792,
+    "usable_samples": 894,
+    "legacy_samples": 1772,
+    "error_categories": {
+      "tls_verification": 897,
+      "timeout": 1
+    },
+    "longest_outage_seconds": 2418.714,
+    "minimum_coverage_pct": 95,
+    "checks": {
+      "window_elapsed": false,
+      "coverage": false,
+      "runner_active": true,
+      "heartbeat_fresh": true,
+      "quote_fresh": true,
+      "latest_sample_usable": true,
+      "clock_order_valid": true
+    },
+    "passed": false
+  },
+  "freqtrade": {
+    "running": true,
+    "heartbeat_fresh": true,
+    "market_data_freshness": "not_measured",
+    "trades": 0,
+    "orders": 0
+  },
+  "live_approved": false,
+  "automatic_report_refresh": {
+    "first_generated_at": 1796212158016,
+    "next_generated_at": 1796212222714,
+    "refresh_seconds": 64.698,
+    "balance": 50.0,
+    "version": "0.3.2",
+    "passed": false
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "first": {
+    "market_data_freshness": "fresh",
+    "heartbeat_fresh": true,
+    "running": true,
+    "status": "running",
+    "started_at": "2026-12-10T13:29:13.403465389Z",
+    "candle_close_ms": 1796909400000,
+    "candle_seen_ms": 1796909401014,
+    "candle_close_age_seconds": 11.117,
+    "heartbeat_age_seconds": 38.321,
+    "worker_state": "RUNNING",
+    "trades": 0,
+    "orders": 0,
+    "open_trades": 0
+  },
+  "second": {
+    "market_data_freshness": "fresh",
+    "heartbeat_fresh": true,
+    "running": true,
+    "status": "running",
+    "started_at": "2026-12-10T13:29:13.403465389Z",
+    "candle_close_ms": 1796909460000,
+    "candle_seen_ms": 1796909461011,
+    "candle_close_age_seconds": 2.76,
+    "heartbeat_age_seconds": 21.762,
+    "worker_state": "RUNNING",
+    "trades": 0,
+    "orders": 0,
+    "open_trades": 0
+  },
+  "checked_at_ms": 1796909462760,
+  "live_approved": false,
+  "standard": {
+    "runner_active": true,
+    "observation_coverage_pct": 0.2854,
+    "passed": false,
+    "trades": 0,
+    "realized_balance": 50.0
+  }
+}
