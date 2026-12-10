@@ -1,4 +1,10 @@
-# QuantPulse v0.3.5 — local research and paper observation
+# QuantPulse v0.3.6 — local research and paper observation
+
+## v0.3.6 Freqtrade 分钟线核验
+
+在空仓模拟的运行验收报告中，可以看到 Freqtrade 策略最近读取的 `NVDA/USDT:USDT` 已收盘分钟线及其距收盘的秒数。当前容器须在运行中，记录须来自本次启动、收盘后被策略读取、价格和成交量为正，且在报告生成时距收盘不超过 120 秒，报告才显示“有效”。零成交量单列，避免把引擎填充的空分钟当作成交证据。
+
+策略每次分析新分钟线时更新 `reports/freqtrade/quantpulse-candle.json`。这一项检验分钟线是否更新。主模拟器的报价覆盖率仍从自己的逐次采样记录计算。[Freqtrade 对策略数据和收盘分钟线的说明](https://www.freqtrade.io/en/stable/strategy-customization/#dataframe)
 
 ## v0.3.5 Windows 登录后恢复空仓模拟
 
@@ -57,7 +63,7 @@ python manage.py audit --hours 24 --min-coverage 95
 最新报价和采样有效、记录时钟顺序正常。95%是可配置工程阈值，不是已验证的投资标准。
 不足24小时时仅展示已运行时段的覆盖率，并保持时长检查未通过。
 报告达标不会改变策略或授权实盘。Freqtrade进程、心跳和交易数单独显示，
-它的行情新鲜度尚未独立测量，心跳不计入行情覆盖。
+新版报告同时核验策略实际读取的分钟线，心跳不计入行情覆盖。
 
 普通 `lab.py paper` 仍只更新自身日报；加 `--audit` 才每分钟汇总验收报告。
 汇总失败会记录错误并继续采样。日报现在明确显示行情过期/异常，

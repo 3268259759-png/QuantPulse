@@ -179,6 +179,46 @@ def docker_state():
     return dict(running=bool(state['Running']), status=state['Status'], started_at=state['StartedAt'])
 
 
+def freqtrade_candle(folder, now, container):
+    path = folder / 'quantpulse-candle.json'
+    try:
+        candle = json.loads(path.read_bytes())
+        if not isinstance(candle, dict) or candle.get('pair') != 'NVDA/USDT:USDT' or candle.get('timeframe') != '1m':
+            raise ValueError('Unexpected candle identity')
+        if candle.get('error'):
+            raise ValueError('Strategy received an invalid candle')
+        opened, seen = candle['open_ms'], candle['observed_at_ms']
+        if type(opened) is not int or type(seen) is not int or opened <= 0 or opened % 60000:
+            raise ValueError('Invalid candle timestamp')
+        closed = opened + 60000
+        price, volume = candle['close'], candle['volume']
+        if any(type(v) not in (int, float) or not math.isfinite(v) for v in (price, volume)):
+            raise ValueError('Invalid candle values')
+        if price <= 0 or volume < 0 or not closed <= seen <= now:
+            raise ValueError('Invalid candle values or clock order')
+        age = (now - closed) / 1000
+        result = dict(candle_close_ms=closed, candle_seen_ms=seen, candle_close_age_seconds=age)
+        if container.get('running') is not True or not container.get('started_at'):
+            status = 'session_unconfirmed'
+        else:
+            started = datetime.fromisoformat(container['started_at'].replace('Z', '+00:00'))
+            if started.tzinfo is None:
+                raise ValueError('Unknown container time zone')
+            if seen < int(started.timestamp() * 1000):
+                status = 'previous_session'
+            elif age > 120:
+                status = 'stale'
+            elif volume == 0:
+                status = 'no_volume'
+            else:
+                status = 'fresh'
+        return dict(**result, market_data_freshness=status)
+    except FileNotFoundError:
+        return dict(market_data_freshness='not_measured')
+    except (OSError, ValueError, TypeError, KeyError, OverflowError) as error:
+        return dict(market_data_freshness='invalid', candle_error=str(error))
+
+
 def freqtrade_snapshot(folder, now, inspect=docker_state):
     folder = Path(folder)
     result = dict(market_data_freshness='not_measured', heartbeat_fresh=False, running=None)
@@ -186,6 +226,7 @@ def freqtrade_snapshot(folder, now, inspect=docker_state):
         result.update(inspect())
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         result['process_error'] = str(error)
+    result.update(freqtrade_candle(folder, now, result))
     log = folder / 'freqtrade.log'
     try:
         if log.exists():
@@ -290,9 +331,14 @@ def generate(paper_folder, freqtrade_folder=None, out=None, now=None, hours=24, 
         lines += ['', '最长观察缺口（北京时间）：', '| 开始 | 结束 | 秒 |', '|---|---|---:|']
         lines += [f'| {local_time(g["start"])} | {local_time(g["end"])} | {g["seconds"]:.1f} |' for g in standard['longest_outages']]
     fq_status = '运行中' if fq['running'] is True else ('已停止' if fq['running'] is False else '未确认')
+    candle_status = {'fresh':'有效', 'stale':'过期', 'no_volume':'该分钟无成交量',
+                     'not_measured':'尚无记录', 'invalid':'记录无效', 'previous_session':'上一次运行的记录',
+                     'session_unconfirmed':'当前容器未确认'}[fq.get('market_data_freshness', 'not_measured')]
     lines += ['', '## Freqtrade 模拟器', f'进程：{fq_status}；心跳：' + ('有效' if fq['heartbeat_fresh'] else '过期或未取得') + '。',
               f'交易 {fq.get("trades", "未知")} 笔，订单 {fq.get("orders", "未知")} 笔；不与本地余额相加。',
-              '行情新鲜度尚未独立测量，运行心跳不计入有效行情覆盖。', '',
+              '策略读取的已收盘分钟线：' + candle_status + '。' +
+              (f'距收盘 {fq["candle_close_age_seconds"]:.1f} 秒。' if 'candle_close_age_seconds' in fq else ''),
+              '模拟器分别计量；分钟线与进程心跳均不计入主账户报价覆盖率。', '',
               '覆盖率只累计相邻有效采样之间的短间隔；断线、休眠、失败和旧报价不补记。',
               '不足一个完整检查窗口时仍显示实际已运行时段的覆盖率，时长检查保持未通过。']
     text = '\n'.join(lines)

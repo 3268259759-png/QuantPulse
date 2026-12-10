@@ -22,11 +22,26 @@ def main():
         strategy = StrategyResolver.load_strategy(config)
         validate_config_consistency(config)
         strategy.bot_start()
-        frame = pd.DataFrame(dict(open=[100., 200., 50., 150.] * 25,
+        frame = pd.DataFrame(dict(date=pd.date_range('2025-01-01', periods=100, freq='min', tz='UTC'),
+                                  open=[100., 200., 50., 150.] * 25,
                                   high=[201.] * 100, low=[49.] * 100,
                                   close=[200., 50., 150., 100.] * 25, volume=[10.] * 100))
         metadata = {'pair': 'NVDA/USDT:USDT'}
         analyzed = strategy.populate_indicators(frame, metadata)
+        snapshot = Path(directory) / 'quantpulse-candle.json'
+        seen = json.loads(snapshot.read_text(encoding='utf-8'))
+        assert seen['pair'] == metadata['pair'] and seen['timeframe'] == '1m'
+        assert seen['open_ms'] == int(frame.iloc[-1]['date'].timestamp() * 1000)
+        assert seen['close'] == frame.iloc[-1]['close'] and seen['volume'] == 10
+        strategy.populate_indicators(frame.iloc[:0], metadata)
+        assert json.loads(snapshot.read_text(encoding='utf-8'))['error'] == 'invalid_candle'
+        snapshot.unlink()
+        strategy.populate_indicators(frame, {'pair': 'OTHER'})
+        assert not snapshot.exists()
+        strategy.config['runmode'] = RunMode.BACKTEST
+        strategy.populate_indicators(frame, metadata)
+        assert not snapshot.exists()
+        strategy.config['runmode'] = RunMode.DRY_RUN
         analyzed = strategy.populate_entry_trend(analyzed, metadata)
         analyzed = strategy.populate_exit_trend(analyzed, metadata)
         assert len(analyzed) == 100
@@ -42,6 +57,7 @@ def main():
             raise AssertionError('Live mode was accepted')
     print(json.dumps(dict(freqtrade_version=freqtrade.__version__, strategy='QuantPulseCash',
         schema_valid=True, candles_checked=100, entries=0, live_mode_rejected=True,
+        strategy_candle_snapshot_checked=True,
         target_contract_compatibility='requires_separate_public_market_probe')))
 
 

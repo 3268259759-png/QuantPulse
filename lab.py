@@ -19,7 +19,7 @@ import accounting
 from public_client import ORIGIN, PublicClient, counter_delta
 from runtime import coverage, data_health, error_category, observe, single_instance
 
-VERSION = '0.3.5'
+VERSION = '0.3.6'
 API_BASE = ORIGIN
 PUBLIC_CLIENT = PublicClient(user_agent='QuantPulse/' + VERSION)
 STRATEGIES = ('cash', 'momentum', 'trend', 'reversion')

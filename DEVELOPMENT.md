@@ -1,5 +1,12 @@
 # QuantPulse development record
 
+## v0.3.6 Freqtrade candle freshness — 2026-12-10
+
+- Restored the existing dry-run container after finding its engine offline and an earlier exit during market loading. The cash strategy records the latest completed one-minute bar it analyzed, including the observation time, pair, close and volume. It skips writing during backtests.
+- The host audit checks both the close time and the observation against the current container session. It displays missing, invalid, prior-session, unconfirmed, stale and zero-volume records separately. Current status requires positive volume and a close no more than 120 seconds old. This metric measures the latest analyzed bar.
+- All 67 standard-library tests passed locally. Offline verification in the pinned Freqtrade 2026.11 image exercised the strategy callback, rejected live mode, and confirmed zero signals across 100 fixture candles.
+- The [live dry-run observations](evidence/freqtrade-v036-candles.json) captured two successive minute closes in one container session with zero orders and trades. At the second check the main observer had 50 virtual USDT and 0.2854% rolling 24-hour quote coverage.
+
 ## v0.3.5 Windows sign-in recovery — 2026-12-10
 
 - Before recovery the observer lock was free, the last heartbeat was about 45 hours old, and the preceding 24 hours contained zero recorded attempts. Windows had since restarted. The cause of the original interruption was undetermined.

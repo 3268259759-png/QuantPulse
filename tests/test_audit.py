@@ -123,6 +123,43 @@ class TestAudit(unittest.TestCase):
             stale = audit.freqtrade_snapshot(path, now+180000, inspect=lambda:dict(running=True))
             self.assertFalse(stale['heartbeat_fresh'])
 
+    def test_freqtrade_candle_requires_recent_close_from_current_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            opened = 180000
+            closed = opened + 60000
+            seen = closed + 5000
+            path = folder / 'quantpulse-candle.json'
+            candle = dict(pair='NVDA/USDT:USDT', timeframe='1m', open_ms=opened,
+                          observed_at_ms=seen, close=151.25, volume=10)
+            path.write_text(json.dumps(candle), encoding='utf-8')
+            def check(now, started=opened, running=True):
+                state = dict(running=running, started_at=datetime.fromtimestamp(started/1000, timezone.utc).isoformat())
+                return audit.freqtrade_snapshot(folder, now, inspect=lambda: state)['market_data_freshness']
+            self.assertEqual(check(closed + 120000), 'fresh')
+            self.assertEqual(check(closed + 120001), 'stale')
+            self.assertEqual(check(seen, started=seen + 1), 'previous_session')
+            self.assertEqual(check(seen, running=False), 'session_unconfirmed')
+            self.assertEqual(check(seen - 1), 'invalid')
+            path.write_text(json.dumps(dict(candle, volume=0)), encoding='utf-8')
+            self.assertEqual(check(seen), 'no_volume')
+
+    def test_bad_freqtrade_candle_preserves_standard_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            path = folder / 'quantpulse-candle.json'
+            valid = dict(pair='NVDA/USDT:USDT', timeframe='1m', open_ms=180000,
+                         observed_at_ms=241000, close=150.0, volume=1.0)
+            for change in [dict(pair='BTC/USDT'), dict(timeframe='5m'), dict(close=float('nan')),
+                           dict(volume=-1), dict(open_ms=180001), dict(observed_at_ms=239999)]:
+                path.write_text(json.dumps(dict(valid, **change)), encoding='utf-8')
+                self.assertEqual(audit.freqtrade_candle(folder, 245000, {})['market_data_freshness'], 'invalid')
+            path.write_text('{', encoding='utf-8')
+            with patch('audit.standard_snapshot', return_value=dict(passed=False, source_error='no paper ledger')):
+                result = audit.generate(folder, freqtrade_folder=folder, now=245000)
+            self.assertEqual(result['freqtrade']['market_data_freshness'], 'invalid')
+            self.assertIn('记录无效', (folder / 'audit/latest.md').read_text(encoding='utf-8'))
+
     def test_missing_or_corrupt_sources_fail_closed_and_render_report(self):
         with tempfile.TemporaryDirectory() as directory, patch('audit.freqtrade_snapshot', return_value=dict(running=None,heartbeat_fresh=False)):
             root = Path(directory)
