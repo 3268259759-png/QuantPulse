@@ -19,7 +19,8 @@ def archive_rates(api, instrument, start, end, folder):
             instrument=instrument, source='exchange', coverage_start=start, coverage_end=end,
             endpoint='/api/v5/public/funding-rate-history', after=end + 1, rates=[],
             complete=False, error=None, started_at=int(time.time() * 1000))
-        if (state['instrument'], state['coverage_start'], state['coverage_end']) != (instrument, start, end):
+        if (state.get('source') != 'exchange' or state.get('endpoint') != '/api/v5/public/funding-rate-history'
+                or (state['instrument'], state['coverage_start'], state['coverage_end']) != (instrument, start, end)):
             raise ValueError('Funding archive range/instrument changed: use a new output folder')
         rates = {row['ts']: row for row in state['rates']}
         state['error'] = None

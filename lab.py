@@ -9,7 +9,7 @@ import sqlite3
 import statistics
 import time
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from contextlib import closing
@@ -19,7 +19,7 @@ import accounting
 from public_client import ORIGIN, PublicClient, counter_delta
 from runtime import coverage, data_health, error_category, observe, single_instance
 
-VERSION = '0.3.6'
+VERSION = '0.3.7'
 API_BASE = ORIGIN
 PUBLIC_CLIENT = PublicClient(user_agent='QuantPulse/' + VERSION)
 STRATEGIES = ('cash', 'momentum', 'trend', 'reversion')
@@ -387,11 +387,15 @@ def write_report(state, folder, now):
                       f'今日有效采样 {payload["usable_polls"]} / 尝试 {payload["attempted_polls"]} 次，累计错误 {state["errors"]} 次。',
                       f'观察覆盖估计 {payload["coverage"]["observation_coverage_pct"]:.2f}%，累计观察 {payload["coverage"]["observed_seconds"]:.0f} 秒。',
                       '覆盖估计仅累计相邻有效采样间隔；断网、休眠和错误不补造交易。',
-                      '资金费为未核实的小时费率假设，尚未接入交易所实际结算。',
+                      '余额中的资金费按小时费率估算。可用 manage.py funding-audit 按公开已结算费率核算已结束的 UTC 日。',
                       '请求重试统计：' + (f'本次进程 {state["transport"]["requests"]} 次请求、{state["transport"]["attempts"]} 次尝试、{state["transport"]["recovered_requests"]} 次重试恢复。' if state.get('transport') else '尚未记录'),
                       '最近动作：' + str(payload['last_action']), '最近错误：' + str(state['last_error'])])
     (folder / (day + '.md')).write_text(text, encoding='utf-8')
     audit_link = '<p><a href="audit/latest.html">查看持续观察验收报告</a></p>' if (folder / 'audit' / 'latest.html').exists() else ''
+    prior_day = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+    funding_report = Path('funding-audit') / prior_day / 'index.html'
+    if (folder / funding_report).is_file():
+        audit_link += f'<p><a href="{funding_report.as_posix()}">查看 {prior_day} UTC 模拟资金费核算</a></p>'
     (folder / 'latest.html').write_text('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>QuantPulse</title>' + audit_link + '<pre style="white-space:pre-wrap;font:18px sans-serif">' + html.escape(text) + '</pre>', encoding='utf-8')
     baseline.save_json(folder / 'latest.json', payload)
     return payload

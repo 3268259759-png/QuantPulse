@@ -1,4 +1,12 @@
-# QuantPulse v0.3.6 — local research and paper observation
+# QuantPulse v0.3.7 — local research and paper observation
+
+## v0.3.7 模拟账本每日资金费核算
+
+`python manage.py funding-audit` 核算上一个已结束的 UTC 日。指定日期可用 `python manage.py funding-audit --day 2026-12-09`。结果保存在模拟账本目录的 `funding-audit/YYYY-MM-DD/index.html` 和 `reconciliation.json`。运行日报会链接前一个 UTC 日已生成的报告。
+
+程序读取该账户的平仓流水和未平仓头寸，按公开已结算费率与结算分钟标记价开盘价重建费用，逐笔列出基础资产数量、费用以及全日与小时模型的差额。结算时刻满足“入场时间 < 结算时间 ≤ 离场时间”的多头持仓计费；UTC 零点结算归新的一天。正数为支付，负数为收取。合约取整的持仓使用保存的基础资产数量，旧持仓用入场名义金额除以入场价。
+
+这份报告只读模拟账本。余额和原有风控继续使用小时模型，交易所私人账户账单尚未核对。采样次数单列，便于识别停机日。缺少公开费率或确认标记价时可重跑同一命令续采，报告显示资料不完整。
 
 ## v0.3.6 Freqtrade 分钟线核验
 

@@ -1,5 +1,11 @@
 # QuantPulse development record
 
+## v0.3.7 paper funding reconciliation — 2026-12-10
+
+- Added an on-demand, read-only daily reconciliation of closed and open paper positions against public realized rates and confirmed minute mark opens. The daily HTML and JSON reports show signed costs, the time-apportioned hourly scenario, and the difference. Partial public data produces an incomplete report. The simulation balance still uses its configured hourly rate.
+- The December 7 and December 9 UTC paper ledgers held zero exposure at all six reported settlements. December 7 contained 925 recorded polls, December 9 contained none. Both dates reconstructed zero cost from the saved account. The latter day does not establish market availability.
+- Offline cross-checks used two archived strategy backtest days with nonzero funding of opposite signs. Ten simulated trades on each day reproduced the archived funding totals to within 1e-15 USDT. [Daily results and cross-checks](evidence/paper-funding-v037.json)
+
 ## v0.3.6 Freqtrade candle freshness — 2026-12-10
 
 - Restored the existing dry-run container after finding its engine offline and an earlier exit during market loading. The cash strategy records the latest completed one-minute bar it analyzed, including the observation time, pair, close and volume. It skips writing during backtests.

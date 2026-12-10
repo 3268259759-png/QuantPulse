@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import lab
@@ -15,12 +16,25 @@ DEFAULT_OUT = ROOT / 'reports' / 'forward-cash-v03'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['start', 'resume', 'status', 'stop', 'audit'])
+    parser.add_argument('command', choices=['start', 'resume', 'status', 'stop', 'audit', 'funding-audit'])
     parser.add_argument('--out', type=Path, default=DEFAULT_OUT)
     parser.add_argument('--hours', type=float, default=24)
     parser.add_argument('--min-coverage', type=float, default=95)
+    parser.add_argument('--day', type=date.fromisoformat, help='Completed UTC day for funding-audit (YYYY-MM-DD)')
     args = parser.parse_args()
     folder = args.out.resolve()
+    if args.day and args.command != 'funding-audit':
+        parser.error('--day requires funding-audit')
+    if args.command == 'funding-audit':
+        from paper_funding import generate
+        today = datetime.now(timezone.utc).date()
+        day = args.day or today - timedelta(days=1)
+        if day >= today:
+            parser.error('Choose a completed UTC day')
+        result = generate(folder, day, lab.public_api)
+        print(json.dumps(dict(report=str(folder / 'funding-audit' / day.isoformat() / 'index.html'),
+                              **result), ensure_ascii=False, indent=2))
+        return 0 if result['status'] == 'complete' else 2
     if args.command in ('start', 'resume'):
         if args.command == 'resume' and ((folder / 'stop.request').exists() or not (folder / 'paper.sqlite').is_file()):
             print('Resume skipped: experiment is paused or has no existing ledger.')

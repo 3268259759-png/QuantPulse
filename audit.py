@@ -266,7 +266,7 @@ def local_time(ts):
     return datetime.fromtimestamp(ts / 1000, timezone.utc).astimezone(timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M:%S')
 
 
-def report_html(lines):
+def report_html(lines, title='QuantPulse运行验收'):
     parts, in_table, header = [], False, False
     for line in lines:
         if line.startswith('|'):
@@ -289,7 +289,7 @@ def report_html(lines):
         parts.append(f'<{tag}>' + html.escape(text) + f'</{tag}>')
     if in_table:
         parts.append('</table></div>')
-    return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>QuantPulse运行验收</title><style>body{max-width:960px;margin:24px auto;padding:0 16px;font:17px/1.7 sans-serif;color:#173047}h1{font-size:26px}h2{font-size:21px;border-bottom:2px solid #dbe7ee;margin-top:32px}p{overflow-wrap:anywhere}.scroll{overflow:auto}table{border-collapse:collapse;white-space:nowrap;font-size:14px;width:100%}th,td{padding:8px;border-bottom:1px solid #dbe7ee;text-align:left}th{background:#edf4f8}</style>' + ''.join(parts) + '</html>'
+    return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>' + html.escape(title) + '</title><style>body{max-width:960px;margin:24px auto;padding:0 16px;font:17px/1.7 sans-serif;color:#173047}h1{font-size:26px}h2{font-size:21px;border-bottom:2px solid #dbe7ee;margin-top:32px}p{overflow-wrap:anywhere}.scroll{overflow:auto}table{border-collapse:collapse;white-space:nowrap;font-size:14px;width:100%}th,td{padding:8px;border-bottom:1px solid #dbe7ee;text-align:left}th{background:#edf4f8}</style>' + ''.join(parts) + '</html>'
 
 
 def generate(paper_folder, freqtrade_folder=None, out=None, now=None, hours=24, minimum_coverage=95):

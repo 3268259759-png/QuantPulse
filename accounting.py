@@ -87,11 +87,15 @@ def funding_ledger(raw, instrument, source):
                 mark_price_model=raw.get('mark_price_model', 'declared_settlement_mark'))
 
 
+def settlement_cost(event, quantity):
+    return (number(quantity, 'quantity') * number(event['mark_price'], 'mark_price')
+            * number(event['realized_rate'], 'realized_rate', positive=False))
+
+
 def funding_charge(ledger, entry_ts, exit_ts, quantity):
     if not ledger['coverage_start'] <= entry_ts <= exit_ts <= ledger['coverage_end']:
         raise ValueError('Trade lies outside declared funding coverage')
     qty = number(quantity, 'quantity')
     events = [e for e in ledger['events'] if entry_ts < e['ts'] <= exit_ts]
-    charge = sum((qty * number(e['mark_price'], 'mark_price')
-                  * number(e['realized_rate'], 'realized_rate', positive=False) for e in events), Decimal(0))
+    charge = sum((settlement_cost(e, qty) for e in events), Decimal(0))
     return float(charge)
