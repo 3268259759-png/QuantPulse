@@ -37,6 +37,37 @@ class TestRuntime(unittest.TestCase):
                 quantpulse.save_json(folder / 'runner.json', dict(pid=456))
                 self.assertEqual(lab.paper_status(folder)['status'], 'starting')
             self.assertEqual(lab.paper_status(folder)['status'], 'stopped')
+            self.assertEqual(lab.paper_status(folder)['process']['status'], 'stopped')
+
+    def test_resume_skips_missing_ledger_and_honors_manual_stop(self):
+        with tempfile.TemporaryDirectory() as directory, patch('lab.public_api', side_effect=RuntimeError('offline')) as api:
+            folder = Path(directory)
+            lab.paper(lab.Settings(), folder, 5, True, resume=True)
+            self.assertFalse((folder / 'paper.sqlite').exists())
+            lab.paper(lab.Settings(), folder, 5, True)
+            stop = folder / 'stop.request'
+            stop.touch()
+            lab.paper(lab.Settings(), folder, 5, True, resume=True)
+            self.assertTrue(stop.exists())
+            self.assertEqual(api.call_count, 1)
+            lab.paper(lab.Settings(), folder, 5, True)
+            self.assertFalse(stop.exists())
+            lab.paper(lab.Settings(), folder, 5, True, resume=True)
+            with lab.connect(folder / 'paper.sqlite') as db:
+                decisions = [json.loads(row[0]) for row in db.execute('SELECT body FROM decisions ORDER BY id')]
+            self.assertEqual(len(decisions), 3)
+            self.assertTrue(all(d['first_after_start'] for d in decisions))
+            self.assertEqual(decisions[-1]['equity'], 50)
+
+    def test_resume_cannot_initialize_an_empty_account(self):
+        with tempfile.TemporaryDirectory() as directory, patch('lab.public_api') as api:
+            folder = Path(directory)
+            with lab.connect(folder / 'paper.sqlite'):
+                pass
+            with self.assertRaisesRegex(ValueError, 'no saved account'):
+                lab.paper(lab.Settings(), folder, 5, True, resume=True)
+            api.assert_not_called()
+            self.assertFalse((folder / 'runner.json').exists())
 
     def test_drawdown_tracks_open_position_equity_peak(self):
         state = lab.fresh_state(lab.Settings(target=.9, stop=.9, hold_minutes=1000))

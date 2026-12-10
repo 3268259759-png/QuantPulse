@@ -42,12 +42,23 @@ def interval_limit(body):
     return max(30000, int(scaled)) if math.isfinite(scaled) else 30000
 
 
+def merge_intervals(intervals):
+    merged = []
+    for left, right in sorted(intervals):
+        if merged and left <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], right)
+        else:
+            merged.append([left, right])
+    return merged
+
+
 def window_audit(records, started_at, now, hours=24):
     if not math.isfinite(hours) or not 0 < hours <= 720:
         raise ValueError('Audit window must be >0 and <=720 hours')
     requested_ms = int(hours * 3600000)
     start = max(now - requested_ms, min(started_at, now))
     intervals, errors = [], Counter()
+    sampled_intervals = []
     attempts = usable = legacy = clock_reversals = future = 0
     transport_polls = 0
     transport, attempt_failures = Counter(), Counter()
@@ -80,20 +91,17 @@ def window_audit(records, started_at, now, hours=24):
                 transport.update({key: stats[key] for key in fields})
                 attempt_failures.update({k:v for k,v in stats.get('failures_by_category', {}).items()
                                          if isinstance(v,int) and v >= 0})
-        if good and previous is not None:
-            before, previous_body = previous
+        if previous is not None and not body.get('first_after_start'):
+            before, previous_body, previous_good = previous
             if 0 < received - before <= min(interval_limit(body), interval_limit(previous_body)):
                 left, right = max(start, before), min(now, received)
                 if left < right:
-                    intervals.append((left, right))
-        previous = (received, body) if good else None
+                    sampled_intervals.append((left, right))
+                    if previous_good and good:
+                        intervals.append((left, right))
+        previous = (received, body, good)
     # Merge overlapping intervals so a backwards clock cannot inflate coverage.
-    merged = []
-    for left, right in sorted(intervals):
-        if merged and left <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], right)
-        else:
-            merged.append([left, right])
+    merged = merge_intervals(intervals)
     gaps, cursor = [], start
     for left, right in merged:
         if left > cursor:
@@ -103,9 +111,12 @@ def window_audit(records, started_at, now, hours=24):
         gaps.append(dict(start=cursor, end=now, seconds=(now - cursor) / 1000))
     observed = sum(right - left for left, right in merged) / 1000
     evaluated = (now - start) / 1000
+    sampled = sum(right - left for left, right in merge_intervals(sampled_intervals)) / 1000
     return dict(window_hours=hours, evaluated_start=start, evaluated_end=now,
         session_elapsed_seconds=max(0, now - started_at) / 1000,
         evaluated_seconds=evaluated, observed_seconds=observed,
+        sampled_but_unusable_seconds=round(sampled - observed, 3),
+        without_adjacent_polls_seconds=round(evaluated - sampled, 3),
         observation_coverage_pct=round(observed / evaluated * 100, 4) if evaluated else 0,
         attempts=attempts, usable_samples=usable, legacy_samples=legacy,
         transport_recorded_polls=transport_polls, transport=dict(transport), transport_attempt_failures=dict(attempt_failures),
@@ -265,6 +276,7 @@ def generate(paper_folder, freqtrade_folder=None, out=None, now=None, hours=24, 
         lines += [f'检查窗口：最近 {hours:g} 小时；覆盖率阈值：{minimum_coverage:g}%（可配置的工程验收条件）。',
             f'累计运行跨度 {standard["session_elapsed_seconds"] / 3600:.2f} 小时；当前窗口实际可评估 {standard["evaluated_seconds"] / 3600:.2f} 小时。',
             f'有效观察估计 {standard["observed_seconds"] / 3600:.2f} 小时，覆盖率 {standard["observation_coverage_pct"]:.2f}%。',
+            f'相邻采样中至少一端行情不可用的时长 {standard["sampled_but_unusable_seconds"] / 3600:.2f} 小时，缺少相邻采样记录的时长 {standard["without_adjacent_polls_seconds"] / 3600:.2f} 小时。',
             f'有效采样 {standard["usable_samples"]} / 尝试 {standard["attempts"]} 次；最长缺口 {standard["longest_outage_seconds"]:.1f} 秒。',
             '采样进程：' + ('运行中' if standard['runner_active'] else '已停止') + '；报价：' + ('有效' if standard['health']['quote_fresh'] else '不可用') + f'；报价年龄：{standard["health"]["quote_age_seconds"]} 秒。',
             f'策略 {standard["strategy"]}，已实现虚拟余额 {standard["realized_balance"]:.4f} USDT，累计交易 {standard["trades"]} 笔。',

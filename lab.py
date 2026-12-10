@@ -12,13 +12,14 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from contextlib import closing
 
 import quantpulse as baseline
 import accounting
 from public_client import ORIGIN, PublicClient, counter_delta
 from runtime import coverage, data_health, error_category, observe, single_instance
 
-VERSION = '0.3.4'
+VERSION = '0.3.5'
 API_BASE = ORIGIN
 PUBLIC_CLIENT = PublicClient(user_agent='QuantPulse/' + VERSION)
 STRATEGIES = ('cash', 'momentum', 'trend', 'reversion')
@@ -396,7 +397,8 @@ def write_report(state, folder, now):
     return payload
 
 
-def paper(settings, folder, poll, once, max_polls=None, contract_spec=None, audit_reports=False):
+def paper(settings, folder, poll, once, max_polls=None, contract_spec=None, audit_reports=False,
+          resume=False):
     settings.validate()
     if not math.isfinite(poll) or poll < 5:
         raise ValueError('Polling interval must be >=5 seconds')
@@ -408,7 +410,15 @@ def paper(settings, folder, poll, once, max_polls=None, contract_spec=None, audi
     folder.mkdir(parents=True, exist_ok=True)
     with single_instance(folder):
         stop = folder / 'stop.request'
-        stop.unlink(missing_ok=True)
+        if resume:
+            ledger = folder / 'paper.sqlite'
+            if stop.exists() or not ledger.is_file():
+                return
+            with closing(sqlite3.connect(ledger.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+                if not db.execute('SELECT 1 FROM state WHERE id=1').fetchone():
+                    raise ValueError('Existing paper ledger contains no saved account')
+        else:
+            stop.unlink(missing_ok=True)
         baseline.save_json(folder / 'runner.json', dict(pid=os.getpid(), started_at=int(time.time() * 1000)))
         _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec, audit_reports)
 
@@ -451,11 +461,13 @@ def _paper_loop(settings, folder, poll, once, max_polls, stop, contract_spec, au
                 now = int(time.time() * 1000)
                 state['transport'] = PUBLIC_CLIENT.snapshot()
                 transport_delta = counter_delta(transport_before, state['transport'])
+                if completed == 0 and state.get('monitor'):
+                    state['monitor']['last_usable'] = None
                 observe(state, now, poll, usable)
                 state['consecutive_unusable_polls'] = 0 if usable else state.get('consecutive_unusable_polls', 0) + 1
                 if usable:
                     state['last_usable_received'] = now
-                db.execute('INSERT INTO decisions(received,body) VALUES (?,?)', (now, json.dumps(dict(action=state.get('last_action'), error=state['last_error'], error_category=error_category(state['last_error']), usable=usable, poll_seconds=poll, transport=transport_delta, quote=state['quote'], position=state['position'], equity=state['equity']))))
+                db.execute('INSERT INTO decisions(received,body) VALUES (?,?)', (now, json.dumps(dict(action=state.get('last_action'), error=state['last_error'], error_category=error_category(state['last_error']), usable=usable, first_after_start=completed == 0, poll_seconds=poll, transport=transport_delta, quote=state['quote'], position=state['position'], equity=state['equity']))))
                 db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(state),))
                 db.commit()
                 write_report(state, folder, now)
@@ -525,7 +537,10 @@ def paper_status(folder):
         quote_age += (now - report['generated_at']) / 1000
     health = data_health(dict(quote={'ts': now - quote_age * 1000} if quote_age is not None else None,
                              last_error=report.get('last_error'), last_action=report.get('last_action')), now)
-    return dict(status=status, process=report.get('process'), heartbeat_age_seconds=age,
+    process = report.get('process')
+    if not running and process:
+        process = dict(process, status='stopped')
+    return dict(status=status, process=process, heartbeat_age_seconds=age,
                 last_error=report.get('last_error'), last_action=report.get('last_action'),
                 strategy=report['strategy'], balance=report['cumulative_realized_balance'],
                 errors=report['errors'], usable_observations=sum(d['usable'] for d in monitor.get('days', {}).values()),
@@ -633,6 +648,7 @@ def main():
     parser.add_argument('--rows', type=int, default=10000)
     parser.add_argument('--poll', type=int, default=10)
     parser.add_argument('--once', action='store_true')
+    parser.add_argument('--resume', action='store_true', help='Resume an existing paper ledger unless manually stopped')
     parser.add_argument('--audit', action='store_true', help='Refresh a read-only observation audit each minute')
     parser.add_argument('--max-polls', type=int, help='Stop after this many polls (including errors)')
     parser.add_argument('--contract-spec', help='Frozen public instrument JSON for paper sizing')
@@ -640,6 +656,8 @@ def main():
     parser.add_argument('--with-mark-candles', action='store_true', help='Reconstruct funding with minute mark opens')
     parser.add_argument('--funding-per-hour', type=float, default=0)
     args = parser.parse_args()
+    if args.resume and args.command != 'paper':
+        parser.error('--resume requires paper command')
     if args.audit and args.command != 'paper':
         parser.error('--audit requires paper command')
     if args.funding_ledger and args.command != 'compare':
@@ -696,7 +714,7 @@ def main():
         print('Selected using development data:', result['selected_on_development'])
     else:
         spec = json.loads(Path(args.contract_spec).read_text(encoding='utf-8')) if args.contract_spec else None
-        paper(settings, folder, args.poll, args.once, args.max_polls, spec, args.audit)
+        paper(settings, folder, args.poll, args.once, args.max_polls, spec, args.audit, args.resume)
     return 0
 
 

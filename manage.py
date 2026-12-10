@@ -15,31 +15,45 @@ DEFAULT_OUT = ROOT / 'reports' / 'forward-cash-v03'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['start', 'status', 'stop', 'audit'])
+    parser.add_argument('command', choices=['start', 'resume', 'status', 'stop', 'audit'])
     parser.add_argument('--out', type=Path, default=DEFAULT_OUT)
     parser.add_argument('--hours', type=float, default=24)
     parser.add_argument('--min-coverage', type=float, default=95)
     args = parser.parse_args()
     folder = args.out.resolve()
-    if args.command == 'start':
+    if args.command in ('start', 'resume'):
+        if args.command == 'resume' and ((folder / 'stop.request').exists() or not (folder / 'paper.sqlite').is_file()):
+            print('Resume skipped: experiment is paused or has no existing ledger.')
+            return 0
         status = lab.paper_status(folder)
         if status['status'] in ('running', 'starting', 'unresponsive', 'data_error'):
             print(json.dumps(status, ensure_ascii=False, indent=2))
             return 0
         folder.mkdir(parents=True, exist_ok=True)
         command = [sys.executable, str(ROOT / 'lab.py'), 'paper', '--strategy', 'cash', '--out', str(folder), '--audit']
+        if args.command == 'resume':
+            command.append('--resume')
         options = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {'start_new_session': True}
         with (folder / 'console.log').open('ab') as log:
             child = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL,
                                      stdout=log, stderr=log, **options)
-        for _ in range(20):
+        runner_file = folder / 'runner.json'
+        for _ in range(50):
             if child.poll() is not None:
+                if args.command == 'resume' and (folder / 'stop.request').exists():
+                    return 0
+                if lab.paper_status(folder)['status'] in ('running', 'starting', 'unresponsive', 'data_error'):
+                    return 0
                 print('Start failed; inspect ' + str(folder / 'console.log'))
                 return 2
-            status = lab.paper_status(folder)
-            if status['status'] != 'not_started' and status['status'] != 'stopped':
-                break
+            if runner_file.exists() and json.loads(runner_file.read_text(encoding='utf-8')).get('pid') == child.pid:
+                status = lab.paper_status(folder)
+                if status['status'] not in ('stopped', 'not_started'):
+                    break
             time.sleep(.1)
+        else:
+            print('Startup has not been confirmed; inspect ' + str(folder / 'console.log'))
+            return 2
         print(json.dumps(dict(pid=child.pid, report=str(folder / 'latest.html'), **status),
                          ensure_ascii=False, indent=2))
     elif args.command == 'audit':

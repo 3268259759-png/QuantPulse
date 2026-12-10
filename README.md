@@ -1,4 +1,10 @@
-# QuantPulse v0.3.4 — local research and paper observation
+# QuantPulse v0.3.5 — local research and paper observation
+
+## v0.3.5 Windows 登录后恢复空仓模拟
+
+在项目目录的 PowerShell 中运行 `./startup-paper.ps1 -Action Install`，即可为当前 Windows 用户添加登录启动项。它使用原有模拟账本。首次建立模拟账户仍用 `python manage.py start`。可用 `./startup-paper.ps1 -Action Status` 查看安装情况，用 `./startup-paper.ps1 -Action Remove` 移除启动项。
+
+双击 `stop-paper.cmd` 后，即使重新登录也会保持暂停，直到手动运行 `start-paper.cmd`。电脑关机、休眠和登录前的时段仍会出现行情缺口。验收报告分别列出有效观察、相邻采样之间行情不可用、以及缺少相邻采样记录的时长。新版本在每次进程启动后的首条记录标注边界。
 
 ## v0.3.4 三天样本外回放
 
@@ -127,8 +133,7 @@ docker compose -f docker-compose.freqtrade.yml stop
 双击 `status-paper.cmd` 查运行状态，`stop-paper.cmd` 请求停止。
 也可在项目目录执行 `python manage.py start / status / stop`（每次选一个子命令）。
 报告保存在 `reports/forward-cash-v03/latest.html`，流水为同目录的 `paper.sqlite`。
-关闭终端不影响后台进程；关机/休眠会中断采样，开机后需再次启动。
-本版不修改系统休眠设置，不安装开机服务。
+关闭终端后模拟器继续运行。启用上方登录启动项可在重新登录时续跑，未启用时可双击启动脚本。
 
 空仓是延续 v0.2 的选择；本轮不根据更多历史结果自动切换策略。
 活动策略仍可用 `lab.py paper --strategy ... --out 新目录` 单独研究。

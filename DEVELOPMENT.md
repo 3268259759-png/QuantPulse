@@ -1,5 +1,13 @@
 # QuantPulse development record
 
+## v0.3.5 Windows sign-in recovery — 2026-12-10
+
+- Before recovery the observer lock was free, the last heartbeat was about 45 hours old, and the preceding 24 hours contained zero recorded attempts. Windows had since restarted. The cause of the original interruption was undetermined.
+- Added a current-user Startup shortcut targeting the existing cash account. Sign-in honors the persistent manual stop request. A missing ledger is skipped and an empty account cannot be initialized by automatic resume.
+- On the deployment PC, invoking the installed shortcut resumed the existing ledger. Invoking it again retained the same observer PID. After a cooperative stop the shortcut preserved the pause. Explicit start resumed sampling with 50 virtual USDT and zero trades. These checks exercised the installed shortcut directly during the current Windows session.
+- The audit now partitions evaluated time into valid observation, closely spaced attempts with unusable data, and time lacking closely spaced attempts. It excludes marked restart boundaries even for a short interruption. Old records have no explicit restart marker.
+- 65 local tests passed. The [deployment snapshot](evidence/logon-v035-recovery.json) contains the before/after measurements, including five usable samples and five failed TLS polls after recovery. The 24-hour engineering threshold remained unmet.
+
 ## v0.3.4 fixed-window follow-up research — 2026-12-06
 
 - Fixed the evaluation period to the next 4,320 minutes after the archived v0.3.1 sample. All four candidates use the reference settings and contract specification, with baseline and triple-slippage runs and the existing settled-funding reconstruction.

@@ -26,6 +26,22 @@ class TestAudit(unittest.TestCase):
         self.assertEqual(result['usable_samples'], 5)
         self.assertEqual(result['longest_outage_seconds'], 90)
         self.assertEqual(result['error_categories']['tls_verification'], 1)
+        self.assertEqual(result['sampled_but_unusable_seconds'], 20)
+        self.assertEqual(result['without_adjacent_polls_seconds'], 80)
+
+    def test_restart_splits_even_short_intervals_and_clips_window(self):
+        rows = [decision(10000), decision(20000, first_after_start=True), decision(30000),
+                decision(40000, False)]
+        result = audit.window_audit(rows, 0, 45000, hours=30 / 3600)
+        self.assertEqual(result['observed_seconds'], 10)
+        self.assertEqual(result['sampled_but_unusable_seconds'], 10)
+        self.assertEqual(result['without_adjacent_polls_seconds'], 10)
+
+    def test_empty_window_is_entirely_without_adjacent_polls(self):
+        result = audit.window_audit([decision(0)], 0, 86400001)
+        self.assertEqual(result['attempts'], 0)
+        self.assertEqual(result['without_adjacent_polls_seconds'], 86400)
+        self.assertEqual(result['sampled_but_unusable_seconds'], 0)
 
     def test_rolling_boundary_clips_predecessor_and_legacy_is_conservative(self):
         rows = [decision(9000), decision(19000)]
